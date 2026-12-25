@@ -1,0 +1,342 @@
+Monitor_Rule :: struct {
+    name:      string;
+    mfact:     float = -1;  // -1 takes master-factor.
+    nmaster:   int   = -1;  // -1 takes master-count.
+    scale:     float = 1;
+    layout:    Layout = .TILE;
+    transform: wl_output_transform = .NORMAL;
+    x: s32 = -1;
+    y: s32 = -1;
+    mirror: string;  // Name of the output to show instead of having its own picture.
+
+    // See modes.jai. width 0 and modeline.clock 0 leave the mode to the monitor.
+    width, height: s32;
+    refresh:       s32;  // mHz, 0 for the fastest.
+    custom_mode:   bool;
+    modeline:      Modeline;
+    subpixel:      wl_output_subpixel;  // UNKNOWN leaves the monitor's own.
+    scale_filter:  Scale_Filter;
+    adaptive_sync: bool;
+    hdr:           bool;    // See color.jai.
+    icc:           string;  // Path of a color profile, see picture.jai.
+}
+
+Output :: struct {
+    wlr:          *wlr_output;
+    scene_output: *wlr_scene_output;
+    background:   *wlr_scene_rect;
+    fullscreen_background: *wlr_scene_rect;
+
+    area:   Rect;  // Whole output, in layout coordinates.
+    usable: Rect;  // What layer-shell exclusive zones leave over.
+
+    tags:    u32 = 1;
+    layout:  Layout;
+    previous_tags:   u32 = 1;
+    previous_layout: Layout = .FLOATING;
+    mfact:   float;
+    nmaster: int;
+
+    layer_surfaces: [..] *Layer_Surface;
+    lock_surface:   *wlr_session_lock_surface_v1;
+    asleep:         bool;  // Turned off by output power management, but still in the layout.
+    mirror:         Mirror;
+    scale_filter:   Scale_Filter;
+    color_transform: *wlr_color_transform;  // From the rule's ICC profile.
+
+    frame, request_state, destroy: Listener;
+}
+
+on_new_output :: (_: *Server, data: *void) {
+    wlr := cast(*wlr_output) data;
+    if !wlr_output_init_render(wlr, server.allocator, server.renderer) {
+        log_error("Could not set up rendering on output %.", to_string(wlr.name));
+        return;
+    }
+
+    // Some monitors disconnect when turned off and reconnect shortly after: leave those off.
+    off := output_is_off(to_string(wlr.name));
+    if !off  enable_output(wlr);
+
+    output := New(Output);
+    output.wlr = wlr;
+    wlr.data   = output;
+
+    _, rule := monitor_rule(*config, wlr);
+    output.mfact   = rule.mfact;
+    output.nmaster = rule.nmaster;
+    output.layout  = rule.layout;
+    output.scale_filter = rule.scale_filter;
+    output.previous_layout = ifx rule.layout == .FLOATING then Layout.TILE else Layout.FLOATING;
+
+    color := config.root_color;
+    output.background = wlr_scene_rect_create(server.layers[Scene_Layer.BACKGROUND], 0, 0, *color);
+
+    black := config.fullscreen_color;
+    output.fullscreen_background = wlr_scene_rect_create(server.layers[Scene_Layer.FULLSCREEN], 0, 0, *black);
+    wlr_scene_node_lower_to_bottom(*output.fullscreen_background.node);
+    wlr_scene_node_set_enabled(*output.fullscreen_background.node, false);
+
+    listen(*output.frame,         *wlr.events.frame,         output, on_output_frame);
+    listen(*output.request_state, *wlr.events.request_state, output, on_output_request_state);
+    listen(*output.destroy,       *wlr.events.destroy,       output, on_output_destroy);
+
+    array_add(*server.outputs, output);
+    output.scene_output = wlr_scene_output_create(server.scene, wlr);
+    // One that is still off joins the layout when it is turned on.
+    if !off  add_to_layout(output);
+    if rule.icc  set_color_profile(output, rule.icc);
+    update_mirrors();
+}
+
+// Commits a mode along with the scale, transform and subpixel of the matching rule.
+enable_output :: (wlr: *wlr_output) -> bool {
+    state: wlr_output_state;
+    wlr_output_state_init(*state);
+    found, rule := monitor_rule(*config, wlr);
+    if found {
+        wlr_output_state_set_scale(*state, rule.scale);
+        wlr_output_state_set_transform(*state, rule.transform);
+        if rule.subpixel != .UNKNOWN  wlr_output_state_set_subpixel(*state, rule.subpixel);
+    }
+    wlr_output_state_set_enabled(*state, true);
+    // Only when there is no mode yet, so that waking keeps the one in use.
+    if !wlr.current_mode {
+        preferred := wlr_output_preferred_mode(wlr);
+        // A mode the monitor refuses must not leave the screen black.
+        if !(set_rule_mode(*state, wlr, rule) && wlr_output_test_state(wlr, *state)) && preferred {
+            wlr_output_state_set_mode(*state, preferred);
+        }
+    }
+    if found && rule.adaptive_sync  set_adaptive_sync(*state, wlr, true);
+    committed := wlr_output_commit_state(wlr, *state);
+    wlr_output_state_finish(*state);
+    return committed;
+}
+
+// The first matching rule, with what it leaves open filled in.
+monitor_rule :: (c: *Config, wlr: *wlr_output) -> bool, Monitor_Rule {
+    found := false;
+    rule: Monitor_Rule;
+    name := to_string(wlr.name);
+    for c.monitor_rules {
+        if !it.name || contains(name, it.name) { rule = it; found = true; break; }
+    }
+    if rule.mfact < 0    rule.mfact   = c.master_factor;
+    if rule.nmaster < 0  rule.nmaster = c.master_count;
+    return found, rule;
+}
+
+add_to_layout :: (output: *Output) {
+    found, rule := monitor_rule(*config, output.wlr);
+    manual := found && !(rule.x == -1 && rule.y == -1);
+    place_output(output, manual, rule.x, rule.y);
+}
+
+// Adds an output to the layout, at a position of its own or wherever there is room.
+place_output :: (output: *Output, manual: bool, x: s32, y: s32) {
+    if !server.selected_output  server.selected_output = output;
+    wlr_scene_node_set_enabled(*output.background.node, true);
+
+    // Adding to the layout emits `change`, which places everything.
+    layout_output: *wlr_output_layout_output;
+    if manual  layout_output = wlr_output_layout_add(server.output_layout, output.wlr, x, y);
+    else       layout_output = wlr_output_layout_add_auto(server.output_layout, output.wlr);
+    wlr_scene_output_layout_add_output(server.scene_layout, layout_output, output.scene_output);
+    on_layout_change(*server, null);
+
+    // Views that lost their output while there was none.
+    for server.views  if !it.output  view_set_output(it, output);
+    arrange(output);
+}
+
+// Takes an output out of the layout, and everything on it somewhere else.
+disable_output :: (output: *Output) {
+    output.area   = .{};
+    output.usable = .{};
+    wlr_scene_node_set_enabled(*output.background.node, false);
+    wlr_scene_node_set_enabled(*output.fullscreen_background.node, false);
+    wlr_output_layout_remove(server.output_layout, output.wlr);
+    move_off(output);
+}
+
+// Turns outputs on and off for wlopm and swayidle. They keep their place and their windows.
+on_output_power_mode :: (_: *Server, data: *void) {
+    event := cast(*wlr_output_power_v1_set_mode_event) data;
+    output := cast(*Output) event.output.data;
+    if !output  return;
+
+    on := cast(u32) event.mode != 0;
+    if on {
+        if !enable_output(output.wlr)  return;
+    } else {
+        state: wlr_output_state;
+        wlr_output_state_init(*state);
+        wlr_output_state_set_enabled(*state, false);
+        committed := wlr_output_commit_state(output.wlr, *state);
+        wlr_output_state_finish(*state);
+        if !committed  return;
+    }
+    set_output_off(to_string(output.wlr.name), !on);
+    output.asleep = !on;
+
+    if output.mirror.source {
+        wlr_output_schedule_frame(output.wlr);
+        output.mirror.needs_frame = true;
+    } else if on && !wlr_output_layout_get(server.output_layout, output.wlr) {
+        add_to_layout(output);
+    } else {
+        on_layout_change(*server, null);
+    }
+}
+
+on_output_frame :: (output: *Output, _: *void) {
+    if output.mirror.source {
+        if output.mirror.needs_frame && output.wlr.enabled  mirror_repaint(output);
+        reset_temporary_storage();
+        return;
+    }
+    apply_scale_filter(output);
+    if config.allow_tearing && output_wants_tearing(output)  commit_tearing(output);
+    else {
+        options := scene_options(output);
+        wlr_scene_output_commit(output.scene_output, *options);
+    }
+
+    // Sent even if nothing was drawn: a commit leaves no frame needed, and clients wait for this.
+    now: Posix.timespec;
+    Posix.clock_gettime(Posix.CLOCK_MONOTONIC, *now);
+    wlr_scene_output_send_frame_done(output.scene_output, xx *now);
+
+    reset_temporary_storage();
+}
+
+output_wants_tearing :: (output: *Output) -> bool {
+    for server.views {
+        if it.output != output || !it.fullscreen || !view_visible(it, output)  continue;
+        hint := wlr_tearing_control_manager_v1_surface_hint_from_surface(server.tearing, view_surface(it));
+        if hint == xx wp_tearing_control_v1_presentation_hint.ASYNC  return true;
+    }
+    return false;
+}
+
+commit_tearing :: (output: *Output) {
+    if !wlr_scene_output_needs_frame(output.scene_output)  return;
+
+    state: wlr_output_state;
+    wlr_output_state_init(*state);
+    defer wlr_output_state_finish(*state);
+    options := scene_options(output);
+    if !wlr_scene_output_build_state(output.scene_output, *state, *options)  return;
+
+    // Drivers refuse tearing for some commits, such as ones that also move a cursor plane.
+    state.tearing_page_flip = true;
+    if !wlr_output_test_state(output.wlr, *state)  state.tearing_page_flip = false;
+    wlr_output_commit_state(output.wlr, *state);
+}
+
+// Nested backends resize their window through this.
+on_output_request_state :: (output: *Output, data: *void) {
+    event := cast(*wlr_output_event_request_state) data;
+    wlr_output_commit_state(output.wlr, event.state);
+    on_layout_change(*server, null);
+}
+
+on_output_destroy :: (output: *Output, _: *void) {
+    unlisten(*output.frame, *output.request_state, *output.destroy);
+    array_ordered_remove_by_value(*server.outputs, output);
+
+    stop_mirroring(output, false);
+    for server.outputs  if it.mirror.source == output  stop_mirroring(it, true);
+    move_off(output);
+
+    wlr_scene_node_destroy(*output.background.node);
+    wlr_scene_node_destroy(*output.fullscreen_background.node);
+    wlr_output_layout_remove(server.output_layout, output.wlr);
+    array_reset(*output.layer_surfaces);
+    if output.color_transform  wlr_color_transform_unref(output.color_transform);
+    free(output);
+    update_mirrors();
+}
+
+on_layout_change :: (_: *Server, _: *void) {
+    for server.outputs {
+        box: wlr_box;
+        wlr_output_layout_get_box(server.output_layout, it.wlr, *box);
+        if !box.width  continue;
+
+        // Floating windows move with their output.
+        dx := box.x - it.area.x;
+        dy := box.y - it.area.y;
+        if it.area.width && (dx || dy) {
+            output := it;
+            for server.views {
+                if it.output != output  continue;
+                it.floating_rect.x += dx;
+                it.floating_rect.y += dy;
+            }
+        }
+
+        it.area   = .{box.x, box.y, box.width, box.height};
+        it.usable = it.area;
+
+        wlr_scene_node_set_position(*it.background.node, box.x, box.y);
+        wlr_scene_rect_set_size(it.background, box.width, box.height);
+        wlr_scene_node_set_position(*it.fullscreen_background.node, box.x, box.y);
+        wlr_scene_rect_set_size(it.fullscreen_background, box.width, box.height);
+
+        arrange_layer_surfaces(it);
+        arrange(it);
+    }
+    lock_layout_changed();
+    output_manager_update();
+}
+
+output_at :: (x: float64, y: float64) -> *Output {
+    wlr := wlr_output_layout_output_at(server.output_layout, x, y);
+    return ifx wlr then cast(*Output) wlr.data else null;
+}
+
+// Remembers which outputs were turned off, to keep them that way across reconnects.
+set_output_off :: (name: string, off: bool) {
+    for outputs_off {
+        if it != name  continue;
+        if !off {
+            free(it);
+            remove it;
+        }
+        return;
+    }
+    if off  array_add(*outputs_off, copy_string(name));
+}
+
+output_is_off :: (name: string) -> bool {
+    for outputs_off  if it == name  return true;
+    return false;
+}
+
+#scope_file
+
+// Names of the outputs that were turned off, kept while they are disconnected.
+outputs_off: [..] string;
+
+// Hands an output's surfaces and views over to another one.
+move_off :: (output: *Output) {
+    // Prefer one that is in the layout.
+    fallback: *Output;
+    for server.outputs  if it != output && !it.mirror.source && it.area.width { fallback = it; break; }
+    if !fallback {
+        for server.outputs  if it != output && !it.mirror.source { fallback = it; break; }
+    }
+    if server.selected_output == output  server.selected_output = fallback;
+
+    for output.layer_surfaces {
+        it.output = null;
+        wlr_layer_surface_v1_destroy(it.wlr);
+    }
+    output.layer_surfaces.count = 0;
+    for server.views  if it.output == output  view_set_output(it, fallback);
+
+    if fallback  arrange(fallback);
+    focus_top();
+}

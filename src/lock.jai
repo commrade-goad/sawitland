@@ -1,0 +1,156 @@
+// ext-session-lock, for swaylock and friends. The screen stays locked until the lock
+// client says otherwise, even if it crashes; another one can then take over.
+
+lock_init :: () {
+    tree = wlr_scene_tree_create(*server.scene.tree);  // Created last, so above everything.
+    color := config.locked_color;
+    background = wlr_scene_rect_create(tree, 0, 0, *color);
+    wlr_scene_node_set_enabled(*background.node, false);
+
+    manager := wlr_session_lock_manager_v1_create(server.display);
+    listen(*new_lock, *manager.events.new_lock, *server, on_new_lock);
+}
+
+lock_set_color :: () {
+    wlr_scene_rect_set_color(background, *config.locked_color);
+}
+
+lock_finish :: () {
+    unlisten(*new_lock);
+}
+
+lock_layout_changed :: () {
+    box: wlr_box;
+    wlr_output_layout_get_box(server.output_layout, null, *box);
+    wlr_scene_node_set_position(*background.node, box.x, box.y);
+    wlr_scene_rect_set_size(background, box.width, box.height);
+
+    for server.outputs  if it.lock_surface  place_lock_surface(it, it.lock_surface);
+}
+
+#scope_file
+
+Session_Lock :: struct {
+    wlr:  *wlr_session_lock_v1;
+    tree: *wlr_scene_tree;
+    new_surface, unlock, destroy: Listener;
+}
+
+Lock_Surface :: struct {
+    wlr: *wlr_session_lock_surface_v1;
+    commit, destroy: Listener;
+}
+
+tree:       *wlr_scene_tree;
+background: *wlr_scene_rect;
+current:    *Session_Lock;
+new_lock:   Listener;
+
+on_new_lock :: (_: *Server, data: *void) {
+    wlr := cast(*wlr_session_lock_v1) data;
+    wlr_scene_node_set_enabled(*background.node, true);
+    if current {
+        wlr_session_lock_v1_destroy(wlr);
+        return;
+    }
+
+    // A menu's or a drag's grab would keep the keyboard where it is.
+    wlr_seat_keyboard_end_grab(server.seat);
+    unfocus();
+    server.focused_layer = null;
+    server.grab   = .{};
+    server.locked = true;
+    pointer_refocus();
+
+    current      = New(Session_Lock);
+    current.wlr  = wlr;
+    current.tree = wlr_scene_tree_create(tree);
+    listen(*current.new_surface, *wlr.events.new_surface, current, on_new_lock_surface);
+    listen(*current.unlock,      *wlr.events.unlock,      current, on_unlock);
+    listen(*current.destroy,     *wlr.events.destroy,     current, on_lock_destroy);
+    wlr_session_lock_v1_send_locked(wlr);
+}
+
+place_lock_surface :: (output: *Output, wlr: *wlr_session_lock_surface_v1) {
+    node := cast(*wlr_scene_tree) wlr.data;
+    wlr_scene_node_set_position(*node.node, output.area.x, output.area.y);
+    wlr_session_lock_surface_v1_configure_(wlr, xx output.area.width, xx output.area.height);
+}
+
+on_new_lock_surface :: (lock: *Session_Lock, data: *void) {
+    wlr := cast(*wlr_session_lock_surface_v1) data;
+
+    surface := New(Lock_Surface);
+    surface.wlr = wlr;
+    listen(*surface.commit,  *wlr.surface.events.commit, surface, on_lock_surface_commit);
+    listen(*surface.destroy, *wlr.events.destroy,        surface, on_lock_surface_destroy);
+
+    wlr.data = wlr_scene_subsurface_tree_create(lock.tree, wlr.surface);
+    output := cast(*Output) wlr.output.data;
+    if !output  return;
+    output.lock_surface = wlr;
+    place_lock_surface(output, wlr);
+
+    if output == server.selected_output || !server.seat.keyboard_state.focused_surface {
+        send_keyboard_enter(wlr.surface);
+    }
+}
+
+on_lock_surface_commit :: (_: *Lock_Surface, _: *void) {
+    pointer_refocus();  // It may just have appeared under the pointer.
+}
+
+on_lock_surface_destroy :: (surface: *Lock_Surface, _: *void) {
+    wlr := surface.wlr;
+    unlisten(*surface.commit, *surface.destroy);
+    free(surface);
+
+    // Looked up by pointer: the output itself may be what is going away.
+    for server.outputs  if it.lock_surface == wlr  it.lock_surface = null;
+
+    if server.seat.keyboard_state.focused_surface != wlr.surface  return;
+    if !server.locked {
+        focus_top();
+        return;
+    }
+    for server.outputs {
+        if it.lock_surface {
+            send_keyboard_enter(it.lock_surface.surface);
+            return;
+        }
+    }
+    wlr_seat_keyboard_notify_clear_focus(server.seat);
+}
+
+on_unlock :: (lock: *Session_Lock, _: *void) {
+    server.locked = false;
+    wlr_scene_node_set_enabled(*background.node, false);
+    wlr_scene_node_set_enabled(*lock.tree.node, false);
+    wlr_seat_keyboard_notify_clear_focus(server.seat);
+
+    // A launcher that had the keyboard to itself gets it back.
+    for output: server.outputs {
+        for output.layer_surfaces {
+            state := it.wlr.current;
+            if it.mapped && state.keyboard_interactive == .EXCLUSIVE &&
+               cast(u32) state.layer >= cast(u32) zwlr_layer_shell_v1_layer.TOP {
+                focus_layer(it);
+            }
+        }
+    }
+    focus_top();
+    pointer_refocus();
+    finish_lock(lock);
+}
+
+// Without an unlock first, the lock client died: stay locked.
+on_lock_destroy :: (lock: *Session_Lock, _: *void) {
+    finish_lock(lock);
+}
+
+finish_lock :: (lock: *Session_Lock) {
+    unlisten(*lock.new_surface, *lock.unlock, *lock.destroy);
+    wlr_scene_node_destroy(*lock.tree.node);
+    free(lock);
+    current = null;
+}

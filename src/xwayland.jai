@@ -1,0 +1,130 @@
+// X11 windows, through Xwayland. It is only started once something connects to DISPLAY.
+
+// XCB_ICCCM_WM_HINT_X_URGENCY is a C macro.
+WM_HINT_URGENCY :: 1 << 8;
+
+xwayland_init :: () {
+    // Otherwise a nested sawitland would hand its clients the host's X server.
+    Posix.unsetenv("DISPLAY");
+
+    xwayland = wlr_xwayland_create(server.display, server.compositor, true);
+    if !xwayland {
+        log_error("Could not set up Xwayland, continuing without it.");
+        return;
+    }
+    listen(*xwayland_ready,       *xwayland.events.ready,       *server, on_xwayland_ready);
+    listen(*new_xwayland_surface, *xwayland.events.new_surface, *server, on_new_xwayland_surface);
+    Posix.setenv("DISPLAY", xwayland.display_name, 1);
+}
+
+xwayland_finish :: () {
+    if !xwayland  return;
+    unlisten(*xwayland_ready, *new_xwayland_surface);
+    wlr_xwayland_destroy(xwayland);
+    xwayland = null;
+}
+
+#scope_file
+
+xwayland: *wlr_xwayland;
+xwayland_ready, new_xwayland_surface: Listener;
+
+on_xwayland_ready :: (_: *Server, _: *void) {
+    wlr_xwayland_set_seat(xwayland, server.seat);
+
+    xcursor := wlr_xcursor_manager_get_xcursor(server.xcursor, "default", 1);
+    if xcursor {
+        image := xcursor.images[0];
+        wlr_xwayland_set_cursor(xwayland, wlr_xcursor_image_get_buffer(image),
+                                xx image.hotspot_x, xx image.hotspot_y);
+    }
+}
+
+on_new_xwayland_surface :: (_: *Server, data: *void) {
+    x11 := cast(*wlr_xwayland_surface) data;
+
+    view := New(View);
+    view.kind = .VIEW;
+    view.x11  = x11;
+    x11.data  = view;
+
+    listen(*view.associate,   *x11.events.associate,          view, on_associate);
+    listen(*view.dissociate,  *x11.events.dissociate,         view, on_dissociate);
+    listen(*view.destroy,     *x11.events.destroy,            view, on_view_destroy);
+    listen(*view.set_title,   *x11.events.set_title,          view, on_view_renamed);
+    listen(*view.set_app_id,  *x11.events.set_class,          view, on_view_renamed);
+    listen(*view.set_hints,   *x11.events.set_hints,          view, on_set_hints);
+    listen(*view.set_geometry,       *x11.events.set_geometry,       view, on_set_geometry);
+    listen(*view.request_activate,   *x11.events.request_activate,   view, on_x11_activate);
+    listen(*view.request_configure,  *x11.events.request_configure,  view, on_x11_configure);
+    listen(*view.request_fullscreen, *x11.events.request_fullscreen, view, on_x11_fullscreen);
+}
+
+// The wl_surface only exists between these two.
+on_associate :: (view: *View, _: *void) {
+    surface := view.x11.surface;
+    listen(*view.map,    *surface.events.map,    view, on_view_map);
+    listen(*view.unmap,  *surface.events.unmap,  view, on_view_unmap);
+    listen(*view.commit, *surface.events.commit, view, on_x11_commit);
+}
+
+on_dissociate :: (view: *View, _: *void) {
+    unlisten(*view.map, *view.unmap, *view.commit);
+}
+
+// There are no configure serials here: the redraw is done once the size matches.
+on_x11_commit :: (view: *View, _: *void) {
+    if !view.mapped || view.unmanaged  return;
+    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    current := view.x11.surface.current;
+    ready := current.width == view.rect.width - 2*border && current.height == view.rect.height - 2*border;
+    transaction_commit(view, view.resize_serial && ready);
+}
+
+on_x11_configure :: (view: *View, data: *void) {
+    event := cast(*wlr_xwayland_surface_configure_event) data;
+    if !view.mapped || view.unmanaged || !view.output {
+        wlr_xwayland_surface_configure(view.x11, event.x, event.y, event.width, event.height);
+        return;
+    }
+    if view.fullscreen {
+        view_set_rect(view, view.output.area);
+    } else if is_floating(view) && server.grab.view != view {
+        border := config.border_width;
+        view.floating_rect = .{event.x - border, event.y - border,
+                               event.width + 2*border, event.height + 2*border};
+        view_set_rect(view, view.floating_rect);
+    } else {
+        arrange(view.output);  // Tiled windows are told their size again.
+    }
+}
+
+// Menus and tooltips move themselves.
+on_set_geometry :: (view: *View, _: *void) {
+    if !view.unmanaged || !view.mapped  return;
+    wlr_scene_node_set_position(*view.tree.node, view.x11.x, view.x11.y);
+}
+
+on_x11_activate :: (view: *View, _: *void) {
+    if !view.mapped || view.unmanaged  return;
+    if view == focused_view()  view_activate(view, true);
+    else                       mark_urgent(view);
+}
+
+on_set_hints :: (view: *View, _: *void) {
+    hints := view.x11.hints;
+    if !view.mapped || view.unmanaged || !hints || view == focused_view()  return;
+
+    if hints.flags & WM_HINT_URGENCY {
+        mark_urgent(view);
+    } else if view.urgent {
+        view.urgent = false;
+        set_border_color(view, false);
+        print_status();
+    }
+}
+
+on_x11_fullscreen :: (view: *View, _: *void) {
+    // Before mapping there is nothing to do: on_view_map reads the flag.
+    if view.mapped && !view.unmanaged  view_set_fullscreen(view, view.x11.fullscreen);
+}

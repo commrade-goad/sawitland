@@ -1,0 +1,618 @@
+// Reads config.jl (the JL lisp) into a Config. Knows nothing about the running compositor.
+
+CONFIG_MAX_STRING  :: 1 << 20;   // For the interpreters, here and in ipc.jai.
+CONFIG_MAX_STRINGS :: 16 << 20;
+
+// The names `set`, `monitor` and the bindings take, also what ipc_query.jai prints.
+Named :: struct { name: string; value: int; }
+
+MODIFIERS := Named.[.{"Mod", cast(int) MOD}, .{"Ctrl", cast(int) CTRL}, .{"Alt", cast(int) ALT},
+    .{"Super", cast(int) SUPER}, .{"Shift", cast(int) SHIFT}];
+
+LAYOUTS := Named.[.{"tile", cast(int) Layout.TILE}, .{"monocle", cast(int) Layout.MONOCLE},
+    .{"floating", cast(int) Layout.FLOATING}];
+
+TAP_BUTTON_MAPS := Named.[.{"lrm", cast(int) libinput_config_tap_button_map.LRM},
+    .{"lmr", cast(int) libinput_config_tap_button_map.LMR}];
+
+SCROLL_METHODS := Named.[.{"none", cast(int) libinput_config_scroll_method.NO_SCROLL},
+    .{"2fg", cast(int) libinput_config_scroll_method._2FG}, .{"edge", cast(int) libinput_config_scroll_method.EDGE},
+    .{"button", cast(int) libinput_config_scroll_method.ON_BUTTON_DOWN}];
+
+CLICK_METHODS := Named.[.{"none", cast(int) libinput_config_click_method.NONE},
+    .{"button-areas", cast(int) libinput_config_click_method.BUTTON_AREAS},
+    .{"clickfinger", cast(int) libinput_config_click_method.CLICKFINGER}];
+
+SEND_EVENTS := Named.[.{"enabled", cast(int) libinput_config_send_events_mode.ENABLED},
+    .{"disabled", cast(int) libinput_config_send_events_mode.DISABLED},
+    .{"disabled-on-external-mouse", cast(int) libinput_config_send_events_mode.DISABLED_ON_EXTERNAL_MOUSE}];
+
+ACCEL_PROFILES := Named.[.{"adaptive", cast(int) libinput_config_accel_profile.ADAPTIVE},
+    .{"flat", cast(int) libinput_config_accel_profile.FLAT}];
+
+SUBPIXELS := Named.[.{"unknown", cast(int) wl_output_subpixel.UNKNOWN}, .{"none", cast(int) wl_output_subpixel.NONE},
+    .{"rgb", cast(int) wl_output_subpixel.HORIZONTAL_RGB}, .{"bgr", cast(int) wl_output_subpixel.HORIZONTAL_BGR},
+    .{"vrgb", cast(int) wl_output_subpixel.VERTICAL_RGB}, .{"vbgr", cast(int) wl_output_subpixel.VERTICAL_BGR}];
+
+SCALE_FILTERS := Named.[.{"linear", cast(int) Scale_Filter.LINEAR}, .{"nearest", cast(int) Scale_Filter.NEAREST},
+    .{"smart", cast(int) Scale_Filter.SMART}];
+
+MOUSE_BUTTONS := Named.[.{"left", cast(int) BTN_LEFT}, .{"right", cast(int) BTN_RIGHT},
+    .{"middle", cast(int) BTN_MIDDLE}, .{"side", cast(int) BTN_SIDE}, .{"extra", cast(int) BTN_EXTRA}];
+
+SCROLL_DIRECTIONS := Named.[.{"up", cast(int) Scroll.UP}, .{"down", cast(int) Scroll.DOWN},
+    .{"left", cast(int) Scroll.LEFT}, .{"right", cast(int) Scroll.RIGHT}];
+
+GESTURES := Named.[.{"left", cast(int) Gesture.LEFT}, .{"right", cast(int) Gesture.RIGHT},
+    .{"up", cast(int) Gesture.UP}, .{"down", cast(int) Gesture.DOWN},
+    .{"in", cast(int) Gesture.IN}, .{"out", cast(int) Gesture.OUT}];
+
+DIRECTIONS := Named.[.{"left", cast(int) wlr_direction.LEFT}, .{"right", cast(int) wlr_direction.RIGHT},
+    .{"up", cast(int) wlr_direction.UP}, .{"down", cast(int) wlr_direction.DOWN}];
+
+name_of :: (table: [] Named, value: int) -> string {
+    for table  if it.value == value  return it.name;
+    return "";
+}
+
+Action :: #type (argument: Argument);
+
+Kind :: enum { NONE; COMMAND; STEP; AMOUNT; LAYOUT; VIEW_TAG; TAG; DIRECTION; }
+
+Action_Info :: struct {
+    name:      string;
+    action:    Action;
+    kind:      Kind;
+    for_mouse: bool;  // Only works with (mouse ...).
+}
+
+ACTIONS := Action_Info.[
+    .{"spawn",             spawn_action,       .COMMAND,   false},
+    .{"quit",              quit,               .NONE,      false},
+    .{"close",             close_focused,      .NONE,      false},
+    .{"focus-next",        focus_next,         .STEP,      false},
+    .{"move-in-stack",     move_in_stack,      .STEP,      false},
+    .{"zoom",              zoom,               .NONE,      false},
+    .{"mfact",             change_mfact,       .AMOUNT,    false},
+    .{"nmaster",           change_nmaster,     .STEP,      false},
+    .{"layout",            set_layout,         .LAYOUT,    false},
+    .{"toggle-floating",   toggle_floating,    .NONE,      false},
+    .{"toggle-fullscreen", toggle_fullscreen,  .NONE,      false},
+    .{"view",              view_tags,          .VIEW_TAG,  false},
+    .{"tag",               tag_focused,        .TAG,       false},
+    .{"toggle-view",       toggle_view_tags,   .TAG,       false},
+    .{"toggle-tag",        toggle_focused_tag, .TAG,       false},
+    .{"focus-output",      focus_output,       .DIRECTION, false},
+    .{"move-to-output",    move_to_output,     .DIRECTION, false},
+    .{"view-step",         view_step,          .STEP,      false},
+    .{"move",              move_window,        .NONE,      true},
+    .{"resize",            resize_window,      .NONE,      true},
+];
+
+// Evaluates `path` and whatever it requires on top of `target`. A missing main file is
+// fine. Every file looked at is added to `watch`, before it is read.
+config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success: bool, error: string {
+    watch_file(watch, path);
+    if !file_exists(path)  return true, "";
+
+    loader := Loader.{config = target, watch = watch};
+    loader.loaded.allocator = temp;
+
+    jl: Jl;
+    jl.max_string  = CONFIG_MAX_STRING;
+    jl.max_strings = CONFIG_MAX_STRINGS;
+    jl_init(*jl);
+    defer jl_deinit(*jl);
+    jl_define(*jl, "set",        native_set,        *loader);
+    jl_define(*jl, "bind",       native_bind,       *loader);
+    jl_define(*jl, "unbind",     native_unbind,     *loader);
+    jl_define(*jl, "unbind-all", native_unbind_all, *loader);
+    jl_define(*jl, "mouse",      native_mouse,      *loader);
+    jl_define(*jl, "scroll",     native_scroll,     *loader);
+    jl_define(*jl, "rule",       native_rule,       *loader);
+    jl_define(*jl, "monitor",    native_monitor,    *loader);
+    jl_define(*jl, "require",    native_require,    *loader);
+    jl_define(*jl, "exec",       native_exec,       *loader);
+    jl_define(*jl, "exec-once",  native_exec_once,  *loader);
+    jl_define(*jl, "gesture",    native_gesture,    *loader);
+
+    load_file(*jl, *loader, path);
+    if !jl.failed  return true, "";
+    return false, tprint("%: %", loader.error_file, jl.error);
+}
+
+// For ipc.jai, which works on the running settings: `set` as in the file.
+config_set_running :: (jl: *Jl, args: *Jl_Object) {
+    changed := config;
+    loader := Loader.{config = *changed};
+    native_set(jl, args, *loader);
+    config.strings = changed.strings;  // May have moved, and owns the new copies either way.
+    if !jl.failed  config = changed;
+}
+
+// Defines the forms that add to or take from the running lists, for ipc.jai.
+config_define_running :: (jl: *Jl) {
+    running_loader.config = *config;
+    jl_define(jl, "bind",       native_bind,            *running_loader);
+    jl_define(jl, "unbind",     native_unbind,          *running_loader);
+    jl_define(jl, "unbind-all", native_unbind_all,      *running_loader);
+    jl_define(jl, "mouse",      native_mouse,           *running_loader);
+    jl_define(jl, "scroll",     native_scroll,          *running_loader);
+    jl_define(jl, "rule",       native_rule,            *running_loader);
+    jl_define(jl, "monitor",    native_monitor_running, *running_loader);
+    jl_define(jl, "gesture",    native_gesture,         *running_loader);
+}
+
+// Runs the action `name`, taking what a binding would.
+config_run_action :: (jl: *Jl, name: *Jl_Object, args: *Jl_Object) {
+    scratch: Config;  // Holds the copy of a command.
+    defer destroy_config(*scratch);
+    rest := jl_cons(jl, name, args);
+    action, argument := parse_action(jl, *scratch, *rest, false);
+    if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "too many arguments");
+    if !jl.failed  action(argument);
+}
+
+#scope_file
+
+Loader :: struct {
+    config: *Config;
+    watch:  *Config_Watch;
+    loaded: [..] string;  // Each file runs once, which also ends require cycles.
+    directory:  string;   // Of the file being run; `require` is relative to it.
+    error_file: string;
+}
+
+running_loader: Loader;
+
+load_file :: (jl: *Jl, loader: *Loader, path: string) {
+    for loader.loaded  if it == path  return;
+    array_add(*loader.loaded, copy_string(path,, temp));
+
+    watch_file(loader.watch, path);
+    source, ok := read_entire_file(path, log_errors = false);
+    if !ok {
+        jl_fail(jl, "cannot read %", path);
+        if !loader.error_file  loader.error_file = copy_string(path,, temp);
+        return;
+    }
+    defer free(source);
+
+    previous := loader.directory;
+    loader.directory = directory_of(path);
+    defer loader.directory = previous;
+
+    reader := Jl_Reader.{text = source};
+    save   := jl_save(jl);
+    while !jl.failed {
+        jl_restore(jl, save);
+        jl.line = reader.line;
+        expression := jl_read(jl, *reader);
+        if !expression  break;
+        jl_eval(jl, expression);
+    }
+    jl_restore(jl, save);
+    if jl.failed && !loader.error_file  loader.error_file = copy_string(path,, temp);
+}
+
+// (require "keys.jl"): relative to the requiring file; "~/" is the home directory.
+native_require :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    loader := cast(*Loader) data;
+    name := jl_to_string(jl, jl_next_arg(jl, *args));
+    if jl.failed || !name  return jl_nil(jl);
+
+    path: string;
+    if begins_with(name, "~/")     path = tprint("%/%", environment("HOME"), slice(name, 2, name.count - 2));
+    else if name[0] == #char "/"   path = copy_string(name,, temp);
+    else                           path = tprint("%/%", loader.directory, name);
+
+    line := jl.line;
+    load_file(jl, loader, path);
+    jl.line = line;
+    return jl_nil(jl);
+}
+
+// (exec "cmd") and (exec-once "cmd"). Only noted here: they run once the whole file has
+// loaded, see run_execs.
+native_exec :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    add_exec(jl, args, data, false);
+    return jl_nil(jl);
+}
+
+native_exec_once :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    add_exec(jl, args, data, true);
+    return jl_nil(jl);
+}
+
+add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
+    c := (cast(*Loader) data).config;
+    rest := args;
+    command := jl_to_string(jl, jl_next_arg(jl, *rest));
+    if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "one command string, the shell splits it");
+    if !jl.failed  array_add(*c.execs, .{keep(c, command), once});
+}
+
+// (set 'gap 10)
+native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    loader := cast(*Loader) data;
+    c := loader.config;
+    name  := jl_to_string(jl, jl_next_arg(jl, *args));
+    value := jl_next_arg(jl, *args);
+    if jl.failed  return jl_nil(jl);
+
+    if name == {
+        case "mod";
+            mod := parse_modifier(jl_to_string(jl, value));
+            if mod && mod != MOD  c.mod = mod;
+            else                  jl_fail(jl, "mod must be \"alt\", \"super\", \"ctrl\" or \"shift\"");
+        case "border-width";   c.border_width  = xx number(jl, value, 0, 100);
+        case "gap";            c.gap           = xx number(jl, value, 0, 500);
+        case "master-factor";  c.master_factor = xx number(jl, value, 0.1, 0.9);
+        case "master-count";   c.master_count  = xx number(jl, value, 0, 100);
+        case "snap";           c.snap          = xx number(jl, value, 0, 500);
+        case "sloppy-focus";   c.sloppy_focus  = !jl_is_nil(value);
+        case "allow-tearing";  c.allow_tearing = !jl_is_nil(value);
+
+        case "root-color";        c.root_color       = color(jl, value);
+        case "border-normal";     c.border_normal    = color(jl, value);
+        case "border-focused";    c.border_focused   = color(jl, value);
+        case "border-urgent";     c.border_urgent    = color(jl, value);
+        case "fullscreen-color";  c.fullscreen_color = color(jl, value);
+        case "locked-color";      c.locked_color     = color(jl, value);
+
+        case "touch-output"; c.touch_output = keep(c, jl_to_string(jl, value));
+        case "tablet-output"; c.tablet_output = keep(c, jl_to_string(jl, value));
+        case "xkb-rules";    c.xkb_rules   = keep(c, jl_to_string(jl, value));
+        case "xkb-model";    c.xkb_model   = keep(c, jl_to_string(jl, value));
+        case "xkb-layout";   c.xkb_layout  = keep(c, jl_to_string(jl, value));
+        case "xkb-variant";  c.xkb_variant = keep(c, jl_to_string(jl, value));
+        case "xkb-options";  c.xkb_options = keep(c, jl_to_string(jl, value));
+        case "repeat-rate";  c.repeat_rate  = xx number(jl, value, 0, 1000);
+        case "repeat-delay"; c.repeat_delay = xx number(jl, value, 1, 10000);
+        case "cursor-size";  c.cursor_size  = xx number(jl, value, 8, 256);
+
+        case "tap-to-click";          c.tap_to_click         = !jl_is_nil(value);
+        case "tap-and-drag";          c.tap_and_drag         = !jl_is_nil(value);
+        case "drag-lock";             c.drag_lock            = !jl_is_nil(value);
+        case "natural-scroll";        c.natural_scroll       = !jl_is_nil(value);
+        case "disable-while-typing";  c.disable_while_typing = !jl_is_nil(value);
+        case "left-handed";           c.left_handed          = !jl_is_nil(value);
+        case "middle-emulation";      c.middle_emulation     = !jl_is_nil(value);
+        case "accel-speed";           c.accel_speed          = number(jl, value, -1, 1);
+        case "tap-button-map";  c.tap_button_map = xx choice(jl, value, TAP_BUTTON_MAPS);
+        case "scroll-method";   c.scroll_method  = xx choice(jl, value, SCROLL_METHODS);
+        case "click-method";    c.click_method   = xx choice(jl, value, CLICK_METHODS);
+        case "send-events";     c.send_events    = xx choice(jl, value, SEND_EVENTS);
+        case "accel-profile";   c.accel_profile  = xx choice(jl, value, ACCEL_PROFILES);
+        case;
+            jl_fail(jl, "unknown setting '%'", name);
+    }
+    return jl_nil(jl);
+}
+
+// (bind "Mod+Shift+Return" 'zoom), (bind "Mod+p" 'spawn "tmenu_run"). Replaces the same keys.
+native_bind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    mods, key := combo(jl, jl_next_arg(jl, *args));
+    action, argument := parse_action(jl, c, *args, false);
+    sym := key_symbol(jl, key);
+    if jl.failed  return jl_nil(jl);
+
+    remove_key(c, mods, sym);
+    array_add(*c.keys, .{mods, sym, action, argument});
+    return jl_nil(jl);
+}
+
+native_unbind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    mods, key := combo(jl, jl_next_arg(jl, *args));
+    sym := key_symbol(jl, key);
+    if !jl.failed  remove_key(c, mods, sym);
+    return jl_nil(jl);
+}
+
+// Drops every key, button and scroll binding, the built in number keys included.
+native_unbind_all :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    c.keys.count    = 0;
+    c.buttons.count = 0;
+    c.axes.count    = 0;
+    c.gestures.count = 0;
+    c.number_keys   = false;
+    return jl_nil(jl);
+}
+
+// (mouse "Mod+Left" 'move)
+native_mouse :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    mods, name := combo(jl, jl_next_arg(jl, *args));
+    action, argument := parse_action(jl, c, *args, true);
+    if jl.failed  return jl_nil(jl);
+
+    button: u32;
+    for MOUSE_BUTTONS  if it.name == name  button = xx it.value;
+    if !button {
+        jl_fail(jl, "unknown mouse button '%'", name);
+        return jl_nil(jl);
+    }
+    for c.buttons  if it.button == button && it.mods == mods  remove it;
+    array_add(*c.buttons, .{mods, button, action, argument});
+    return jl_nil(jl);
+}
+
+// (scroll "Mod+Up" 'spawn "volume up")
+native_scroll :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    mods, name := combo(jl, jl_next_arg(jl, *args));
+    action, argument := parse_action(jl, c, *args, false);
+    if jl.failed  return jl_nil(jl);
+
+    found := false;
+    direction: Scroll;
+    for SCROLL_DIRECTIONS  if it.name == name { direction = xx it.value; found = true; }
+    if !found {
+        jl_fail(jl, "unknown scroll direction '%'", name);
+        return jl_nil(jl);
+    }
+    for c.axes  if it.direction == direction && it.mods == mods  remove it;
+    array_add(*c.axes, .{mods, direction, action, argument});
+    return jl_nil(jl);
+}
+
+// (gesture "3+Left" 'view-step 1), (gesture "Mod+4+In" 'close): modifiers, fingers, direction.
+native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    text := to_lower_copy(jl_to_string(jl, jl_next_arg(jl, *args)),, temp);
+    action, argument := parse_action(jl, c, *args, false);
+    parts := split(text, "+",, temp);
+    if jl.failed  return jl_nil(jl);
+    if parts.count < 2 {
+        jl_fail(jl, "a gesture is fingers and a direction, like \"3+left\"");
+        return jl_nil(jl);
+    }
+
+    mods: u32;
+    for 0..parts.count - 3 {
+        mod := parse_modifier(parts[it]);
+        if !mod  jl_fail(jl, "unknown modifier '%'", parts[it]);
+        mods |= mod;
+    }
+    fingers, ok, rest := string_to_int(parts[parts.count - 2]);
+    gesture := cast(Gesture) choice(jl, jl_symbol(jl, parts[parts.count - 1]), GESTURES);
+    // libinput swipes with 3 fingers or more, and pinches with 2 or more.
+    minimum := ifx gesture == .IN || gesture == .OUT then 2 else 3;
+    if !ok || rest.count || fingers < minimum || fingers > 5  jl_fail(jl, "% fingers cannot do that", parts[parts.count - 2]);
+    if jl.failed  return jl_nil(jl);
+
+    for c.gestures  if it.mods == mods && it.fingers == xx fingers && it.gesture == gesture  remove it;
+    array_add(*c.gestures, .{mods, xx fingers, gesture, action, argument});
+    return jl_nil(jl);
+}
+
+// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1)
+native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    rule: Rule;
+    while !jl_is_nil(args) && !jl.failed {
+        key   := jl_to_string(jl, jl_next_arg(jl, *args));
+        value := jl_next_arg(jl, *args);
+        if jl.failed  break;
+        if key == {
+            case "app-id";    rule.app_id   = keep(c, jl_to_string(jl, value));
+            case "title";     rule.title    = keep(c, jl_to_string(jl, value));
+            case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, TAG_COUNT) - 1);
+            case "floating";  rule.floating = !jl_is_nil(value);
+            case "output";    rule.output   = xx number(jl, value, 0, 63);
+            case;             jl_fail(jl, "unknown rule key '%'", key);
+        }
+    }
+    if !jl.failed  array_add(*c.rules, rule);
+    return jl_nil(jl);
+}
+
+// (monitor 'name "DP-1" 'scale 2 'x 1920 'y 0)
+native_monitor :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    rule := parse_monitor(jl, c, args, .{});
+    if !jl.failed  array_add(*c.monitor_rules, rule);
+    return jl_nil(jl);
+}
+
+// The same over IPC, where an output has settings already: what is not named stays.
+native_monitor_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    name := parse_monitor(jl, c, args, .{}).name;
+    if !jl.failed && !name  jl_fail(jl, "'monitor' needs a 'name here");
+    if jl.failed  return jl_nil(jl);
+
+    // The rule the output uses now, if any. The first match wins, so the new one goes
+    // in its place when it is this name's own, and right before it otherwise.
+    index := c.monitor_rules.count;
+    base: Monitor_Rule;
+    for c.monitor_rules {
+        if !it.name || contains(name, it.name) { index = it_index; base = it; break; }
+    }
+    exists := index < c.monitor_rules.count && base.name == name;
+    rule := parse_monitor(jl, c, args, base);
+    if jl.failed  return jl_nil(jl);
+
+    old := config;
+    rules: [..] Monitor_Rule;  // A copy: the list itself is about to change.
+    rules.allocator = temp;
+    for c.monitor_rules  array_add(*rules, it);
+    old.monitor_rules = rules;
+
+    if exists  c.monitor_rules[index] = rule;
+    else       array_insert_at(*c.monitor_rules, rule, index);
+    apply_config(*old);
+    return jl_nil(jl);
+}
+
+parse_monitor :: (jl: *Jl, c: *Config, args: *Jl_Object, base: Monitor_Rule) -> Monitor_Rule {
+    rule := base;
+    degrees := (cast(int) base.transform & 3) * 90;
+    flipped := (cast(int) base.transform & 4) != 0;
+    while !jl_is_nil(args) && !jl.failed {
+        key   := jl_to_string(jl, jl_next_arg(jl, *args));
+        value := jl_next_arg(jl, *args);
+        if jl.failed  break;
+        if key == {
+            case "name";       rule.name    = keep(c, jl_to_string(jl, value));
+            case "mirror";     rule.mirror  = keep(c, jl_to_string(jl, value));
+            case "mfact";      rule.mfact   = xx number(jl, value, 0.1, 0.9);
+            case "nmaster";    rule.nmaster = xx number(jl, value, 0, 100);
+            case "scale";      rule.scale   = xx number(jl, value, 0.25, 8);
+            case "x";          rule.x       = xx number(jl, value, -100000, 100000);
+            case "y";          rule.y       = xx number(jl, value, -100000, 100000);
+            case "flipped";    flipped      = !jl_is_nil(value);
+            case "mode";
+                text := jl_to_string(jl, value);
+                ok, width, height, refresh := parse_mode(text);
+                if !ok  jl_fail(jl, "a mode looks like \"1920x1080@60\", not '%'", text);
+                rule.width, rule.height, rule.refresh = width, height, refresh;
+                rule.modeline = .{};
+            case "hdr";            rule.hdr = !jl_is_nil(value);
+            case "adaptive-sync";  rule.adaptive_sync = !jl_is_nil(value);
+            case "icc";            rule.icc = keep(c, jl_to_string(jl, value));
+            case "custom-mode";  rule.custom_mode = !jl_is_nil(value);
+            case "modeline";
+                ok, modeline := parse_modeline(jl_to_string(jl, value));
+                if !ok  jl_fail(jl, "a modeline is: MHz, four horizontal and four vertical numbers, then flags");
+                rule.modeline = modeline;
+                rule.width = 0;
+            case "subpixel";      rule.subpixel     = xx choice(jl, value, SUBPIXELS);
+            case "scale-filter";  rule.scale_filter = xx choice(jl, value, SCALE_FILTERS);
+            case "transform";
+                degrees = xx number(jl, value, 0, 270);
+                if degrees % 90  jl_fail(jl, "transform is 0, 90, 180 or 270");
+            case "layout";
+                rule.layout = xx choice(jl, value, LAYOUTS);
+            case;              jl_fail(jl, "unknown monitor key '%'", key);
+        }
+    }
+    rule.transform = xx (degrees / 90 + (ifx flipped then 4 else 0));
+    return rule;
+}
+
+// The action symbol and, for those that take one, its argument.
+parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Action, Argument {
+    action: Action;
+    argument: Argument;
+    kind := Kind.NONE;
+    name := jl_to_string(jl, jl_next_arg(jl, args));
+    if jl.failed  return action, argument;
+
+    for ACTIONS {
+        if it.name != name  continue;
+        if it.for_mouse && !for_mouse  jl_fail(jl, "'%' only works with (mouse ...)", name);
+        action, kind = it.action, it.kind;
+    }
+    if !action {
+        jl_fail(jl, "unknown action '%'", name);
+        return action, argument;
+    }
+
+    // `view` and `layout` without one go back to the previous.
+    has_value := !jl_is_nil(args.*);
+    if kind == .LAYOUT  argument.i = -1;
+    if kind == .NONE || (!has_value && (kind == .VIEW_TAG || kind == .LAYOUT)) {
+        if has_value  jl_fail(jl, "'%' takes no argument", name);
+        return action, argument;
+    }
+    value := jl_next_arg(jl, args);
+    if jl.failed  return action, argument;
+
+    if kind == {
+        case .COMMAND;  argument.command = keep(c, jl_to_string(jl, value));
+        case .STEP;     argument.i = xx number(jl, value, -100, 100);
+        case .AMOUNT;   argument.f = xx number(jl, value, -1, 1);
+        case .LAYOUT;
+            argument.i = choice(jl, value, LAYOUTS);
+        case .VIEW_TAG; #through;
+        case .TAG;
+            if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, TAG_COUNT) - 1);
+            else if jl_to_string(jl, value) == "all"  argument.i = (1 << TAG_COUNT) - 1;
+            else  jl_fail(jl, "a tag is 1 to % or \"all\"", TAG_COUNT);
+        case .DIRECTION;
+            argument.i = choice(jl, value, DIRECTIONS);
+    }
+    return action, argument;
+}
+
+// "Mod+Shift+j" gives the modifiers and "j", lowercased.
+combo :: (jl: *Jl, object: *Jl_Object) -> mods: u32, key: string {
+    text := to_lower_copy(jl_to_string(jl, object),, temp);
+    mods: u32;
+    parts := split(text, "+",, temp);
+    if jl.failed || !parts.count  return 0, "";
+    for 0..parts.count - 2 {
+        mod := parse_modifier(parts[it]);
+        if !mod  jl_fail(jl, "unknown modifier '%'", parts[it]);
+        mods |= mod;
+    }
+    return mods, parts[parts.count - 1];
+}
+
+parse_modifier :: (name: string) -> u32 {
+    if name == {
+        case "mod";      return MOD;
+        case "shift";    return SHIFT;
+        case "ctrl";     return CTRL;
+        case "control";  return CTRL;
+        case "alt";      return ALT;
+        case "super";    return SUPER;
+        case "logo";     return SUPER;
+    }
+    return 0;
+}
+
+// Any xkb keysym name: "j", "Return", "space", "comma", "XF86AudioMute".
+key_symbol :: (jl: *Jl, name: string) -> xkb_keysym_t {
+    sym: xkb_keysym_t;
+    if name  sym = xkb_keysym_from_name(temp_c_string(name), .CASE_INSENSITIVE);
+    if !sym  jl_fail(jl, "unknown key '%'", name);
+    return sym;
+}
+
+remove_key :: (c: *Config, mods: u32, sym: xkb_keysym_t) {
+    for c.keys  if it.sym == sym && it.mods == mods  remove it;
+}
+
+// JL's strings die with the interpreter.
+keep :: (c: *Config, text: string) -> string {
+    copy := copy_string(text);
+    array_add(*c.strings, copy);
+    return copy;
+}
+
+number :: (jl: *Jl, object: *Jl_Object, low: float64, high: float64) -> float64 {
+    value := jl_to_number(jl, object);
+    if jl.failed  return low;
+    // Written this way round so that NaN fails too.
+    if !(value >= low && value <= high) {
+        jl_fail(jl, "% is outside % to %", value, low, high);
+        return low;
+    }
+    return value;
+}
+
+choice :: (jl: *Jl, object: *Jl_Object, table: [] Named) -> int {
+    name := jl_to_string(jl, object);
+    for table  if it.name == name  return it.value;
+    names: [..] string;
+    names.allocator = temp;
+    for table  array_add(*names, it.name);
+    jl_fail(jl, "'%' is not one of %", name, names);
+    return table[0].value;
+}
+
+// 0xRRGGBBAA, as in (set 'border-focused 0x5b8cccff).
+color :: (jl: *Jl, object: *Jl_Object) -> [4] float {
+    value := cast(u32) number(jl, object, 0, 0xffff_ffff);
+    alpha := cast(float) (value & 0xff) / 255;
+    result: [4] float;
+    // The scene wants premultiplied alpha.
+    for 0..2  result[it] = cast(float) ((value >> cast(u32) (24 - 8*it)) & 0xff) / 255 * alpha;
+    result[3] = alpha;
+    return result;
+}

@@ -1,0 +1,236 @@
+// A Unix socket that runs JL in the compositor. A client sends its code, closes its
+// side for writing, and reads back what was printed and the value of the last expression.
+//
+//     echo '(view 3)' | nc -U -N $REWL_SOCKET
+
+IPC_MAX_REQUEST :: 64 * 1024;
+IPC_MAX_CLIENTS :: 16;
+IPC_MAX_STEPS   :: 200_000;  // Runs on the compositor's thread, so a loop must end soon.
+IPC_MAX_REPLY   :: 1 << 20;
+
+ipc_init :: (display_name: string) {
+    runtime := environment("XDG_RUNTIME_DIR");
+    path := tprint("%/sawitland-%.sock", runtime, display_name);
+
+    address: Sockaddr_Un;
+    address.family = AF_UNIX;
+    if !runtime || path.count >= address.path.count {
+        log_error("IPC is off: no usable XDG_RUNTIME_DIR.");
+        return;
+    }
+    memcpy(address.path.data, path.data, path.count);
+    c_path := temp_c_string(path);
+
+    listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if listen_fd < 0 {
+        log_error("IPC is off: no socket.");
+        return;
+    }
+    unlink(c_path);  // Left by one that crashed; the display name is ours now.
+    mask := umask(0x3f);  // 0o077: ours alone from the moment it exists.
+    bound := socket_bind(listen_fd, *address, size_of(Sockaddr_Un)) == 0;
+    umask(mask);
+    if !bound || socket_listen(listen_fd, 8) != 0 {
+        log_error("IPC is off: could not listen on %.", path);
+        Posix.close(listen_fd);
+        listen_fd = -1;
+        return;
+    }
+
+    socket_path = copy_string(path);
+    Posix.setenv("REWL_SOCKET", c_path, 1);
+    listen_source = wl_event_loop_add_fd(server.event_loop, listen_fd, EVENT_READABLE, on_connect, null);
+    interpreter_init();
+}
+
+ipc_finish :: () {
+    if listen_fd < 0  return;
+    while clients.count  close_client(clients[0]);
+    wl_event_source_remove(listen_source);
+    Posix.close(listen_fd);
+    listen_fd = -1;
+    unlink(temp_c_string(socket_path));
+    free(socket_path);
+    jl_deinit(*interpreter);
+}
+
+#scope_file
+
+Client :: struct {
+    fd:     s32;
+    source: *wl_event_source;
+    request: [..] u8;
+    reply:   string;
+    sent:    int;
+}
+
+listen_fd: s32 = -1;
+listen_source: *wl_event_source;
+socket_path: string;
+clients: [..] *Client;
+
+// One for all clients, so what one defines the next can use.
+interpreter: Jl;
+printed: String_Builder;
+
+PRELUDE :: #string END
+(= field (fn (plist key)
+  (while (and plist (not (is (car plist) key)))
+    (= plist (cdr (cdr plist))))
+  (car (cdr plist))))
+END
+
+interpreter_init :: () {
+    jl := *interpreter;
+    jl.max_steps = IPC_MAX_STEPS;
+    jl.max_string  = CONFIG_MAX_STRING;
+    jl.max_strings = CONFIG_MAX_STRINGS;
+    jl.output = (text: string) {
+        if builder_string_length(*printed) <= IPC_MAX_REPLY  append(*printed, text);
+    };
+    jl_init(jl);
+
+    for ACTIONS {
+        if !it.for_mouse  jl_define(jl, it.name, native_action, jl_symbol(jl, it.name));
+    }
+    config_define_running(jl);
+    jl_define(jl, "set",     native_set_running);
+    jl_define(jl, "reload",  native_reload);
+    query_define(jl);
+    jl_run(jl, PRELUDE);
+}
+
+on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
+    push_context callback_context {
+        client_fd := accept4(listen_fd, null, null, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if client_fd < 0  return 0;
+        // The oldest goes, so clients that never finish cannot fill every place.
+        if clients.count >= IPC_MAX_CLIENTS  close_client(clients[0]);
+
+        client := New(Client);
+        client.fd     = client_fd;
+        client.source = wl_event_loop_add_fd(server.event_loop, client_fd, EVENT_READABLE, on_client, client);
+        array_add(*clients, client);
+    }
+    return 0;
+}
+
+on_client :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
+    push_context callback_context {
+        client := cast(*Client) data;
+        if client.reply  send_reply(client);
+        else             read_request(client);
+        reset_temporary_storage();
+    }
+    return 0;
+}
+
+close_client :: (client: *Client) {
+    wl_event_source_remove(client.source);
+    Posix.close(client.fd);
+    array_ordered_remove_by_value(*clients, client);
+    array_reset(*client.request);
+    free(client.reply);
+    free(client);
+}
+
+read_request :: (client: *Client) {
+    buffer: [4096] u8 = ---;
+    while true {
+        length := Posix.read(client.fd, buffer.data, buffer.count);
+        if length == 0  break;  // It has sent everything.
+        if length < 0 {
+            error := Posix.errno();
+            if error == Posix.EAGAIN || error == Posix.EINTR  return;  // More to come.
+            close_client(client);
+            return;
+        }
+        if client.request.count + length > IPC_MAX_REQUEST {
+            close_client(client);
+            return;
+        }
+        for 0..length - 1  array_add(*client.request, buffer[it]);
+    }
+
+    client.reply = run(.{client.request.count, client.request.data});
+    if !client.reply {
+        close_client(client);
+        return;
+    }
+    wl_event_source_fd_update(client.source, EVENT_WRITABLE);
+    send_reply(client);
+}
+
+send_reply :: (client: *Client) {
+    while client.sent < client.reply.count {
+        // Not write: a client that has gone must not raise SIGPIPE.
+        length := send(client.fd, client.reply.data + client.sent, cast(u64) (client.reply.count - client.sent), MSG_NOSIGNAL);
+        if length < 0 {
+            error := Posix.errno();
+            if error == Posix.EAGAIN || error == Posix.EINTR  return;  // Called again when there is room.
+            break;
+        }
+        client.sent += length;
+    }
+    close_client(client);
+}
+
+run :: (source: string) -> string {
+    jl := *interpreter;
+
+    save := jl_save(jl);
+    result, ok := jl_run_keep(jl, source);
+    defer jl_restore(jl, save);
+
+    if ok {
+        jl_write(*printed, result, true, limit = IPC_MAX_REPLY);
+    } else {
+        append(*printed, "error: ");
+        jl_write_error(*printed, jl);
+    }
+    reply := builder_to_string(*printed);
+    defer free(reply);
+    if reply.count <= IPC_MAX_REPLY  return sprint("%\n", reply);
+    return sprint("%\n(reply cut)\n", slice(reply, 0, IPC_MAX_REPLY));
+}
+
+native_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    if server.locked  jl_fail(jl, "the session is locked");
+    else              config_run_action(jl, cast(*Jl_Object) data, args);
+    return jl_nil(jl);
+}
+
+// (set 'gap 0): as in config.jl, until that is next loaded.
+native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    old := config;  // Shares its lists, which `set` does not touch.
+    config_set_running(jl, args);
+    if !jl.failed  apply_config(*old);
+    return jl_nil(jl);
+}
+
+native_reload :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    reload();
+    return jl_nil(jl);
+}
+
+AF_UNIX       :: cast(u16) 1;
+SOCK_STREAM   :: cast(s32) 1;
+SOCK_NONBLOCK :: cast(s32) 0x800;
+SOCK_CLOEXEC  :: cast(s32) 0x80000;
+MSG_NOSIGNAL  :: cast(s32) 0x4000;
+EVENT_READABLE :: cast(u32) 1;
+EVENT_WRITABLE :: cast(u32) 2;
+
+Sockaddr_Un :: struct {
+    family: u16;
+    path:   [108] u8;
+}
+
+ipc_libc :: #system_library "libc";
+socket        :: (domain: s32, type: s32, protocol: s32) -> s32 #foreign ipc_libc;
+socket_bind   :: (fd: s32, address: *Sockaddr_Un, length: u32) -> s32 #foreign ipc_libc "bind";
+socket_listen :: (fd: s32, backlog: s32) -> s32 #foreign ipc_libc "listen";
+accept4       :: (fd: s32, address: *void, length: *u32, flags: s32) -> s32 #foreign ipc_libc;
+send          :: (fd: s32, data: *void, length: u64, flags: s32) -> s64 #foreign ipc_libc;
+unlink        :: (path: *u8) -> s32 #foreign ipc_libc;
+umask         :: (mask: u32) -> u32 #foreign ipc_libc;

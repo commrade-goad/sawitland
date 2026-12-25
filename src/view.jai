@@ -1,0 +1,538 @@
+Rule :: struct {
+    app_id:   string;
+    title:    string;
+    tags:     u32;       // 0 keeps the tags on screen.
+    floating: bool;
+    output:   int = -1;  // Index into server.outputs.
+}
+
+// xdg_toplevel versions; these are C macros, so the bindings don't have them.
+TILED_SINCE_VERSION           :: 2;
+BOUNDS_SINCE_VERSION          :: 4;
+WM_CAPABILITIES_SINCE_VERSION :: 5;
+SUSPENDED_SINCE_VERSION       :: 6;
+
+View :: struct {
+    #as using owner: Owner;
+
+    toplevel:   *wlr_xdg_toplevel;      // Null for X11 windows.
+    x11:        *wlr_xwayland_surface;  // Null for Wayland ones.
+    unmanaged:  bool;                   // An X11 menu or tooltip: not tiled, not in server.views.
+    decoration: *wlr_xdg_toplevel_decoration_v1;
+
+    tree:    *wlr_scene_tree;  // Borders plus surface.
+    surface: *wlr_scene_tree;  // The xdg surface and its popups.
+    borders: [4] *wlr_scene_rect;
+
+    output: *Output;
+    tags:   u32;
+    rect:   Rect;  // Outer rectangle, borders included.
+    floating_rect: Rect;
+
+    mapped, floating, fullscreen: bool;
+    urgent:  bool;
+    foreign: *wlr_ext_foreign_toplevel_handle_v1;
+    taskbar: *Taskbar_Handle;
+
+    // A scene holding only this window, for sharing it on its own.
+    capture_scene:   *wlr_scene;
+    capture_surface: *wlr_scene_tree;
+    capture_source:  *wlr_ext_image_capture_source_v1;
+
+    // Transaction state, see transaction.jai. `rect` is where the view is going.
+    current:       Rect;             // What is on screen now.
+    resize_serial: u32;              // Nonzero while waiting for a buffer with the new size.
+    late_serial:   u32;              // One that was not waited for and may still be in flight.
+    snapshot:      *wlr_scene_node;  // The old contents, shown in place of `surface`.
+
+    map, unmap, commit, destroy: Listener;
+    request_move, request_resize, request_maximize, request_fullscreen: Listener;
+    decoration_mode, decoration_destroy: Listener;
+    set_title, set_app_id: Listener;
+    // X11 only.
+    associate, dissociate, set_hints, set_geometry, request_activate, request_configure: Listener;
+}
+
+on_new_toplevel :: (_: *Server, data: *void) {
+    toplevel := cast(*wlr_xdg_toplevel) data;
+
+    view := New(View);
+    view.kind     = .VIEW;
+    view.toplevel = toplevel;
+
+    view.tree    = wlr_scene_tree_create(server.layers[Scene_Layer.TILE]);
+    view.surface = wlr_scene_xdg_surface_create(view.tree, toplevel.base);
+    view.tree.node.data = view;
+    toplevel.base.data  = view.surface;  // Popups look up their parent tree here.
+
+    color := config.border_normal;
+    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *color);
+    wlr_scene_node_set_enabled(*view.tree.node, false);
+
+    surface := toplevel.base.surface;
+    listen(*view.map,     *surface.events.map,     view, on_view_map);
+    listen(*view.unmap,   *surface.events.unmap,   view, on_view_unmap);
+    listen(*view.commit,  *surface.events.commit,  view, on_view_commit);
+    listen(*view.destroy, *toplevel.events.destroy, view, on_view_destroy);
+
+    listen(*view.set_title,  *toplevel.events.set_title,  view, on_view_renamed);
+    listen(*view.set_app_id, *toplevel.events.set_app_id, view, on_view_renamed);
+
+    listen(*view.request_move,       *toplevel.events.request_move,       view, on_request_move);
+    listen(*view.request_resize,     *toplevel.events.request_resize,     view, on_request_resize);
+    listen(*view.request_maximize,   *toplevel.events.request_maximize,   view, on_request_maximize);
+    listen(*view.request_fullscreen, *toplevel.events.request_fullscreen, view, on_request_fullscreen);
+}
+
+on_view_commit :: (view: *View, _: *void) {
+    if view.toplevel.base.initial_commit {
+        // A guess at where the view will map, so its first buffer already has the right scale.
+        output := initial_output(view);
+        if output {
+            surface := view.toplevel.base.surface;
+            wlr_fractional_scale_v1_notify_scale(surface, output.wlr.scale);
+            wlr_surface_set_preferred_buffer_scale(surface, cast(s32) ceil(output.wlr.scale));
+            set_bounds(view, output);
+        }
+        if !initial_floating(view, output)  set_tiled(view, true);
+
+        wlr_xdg_toplevel_set_wm_capabilities(view.toplevel, xx wlr_xdg_toplevel_wm_capabilities.FULLSCREEN);
+        set_server_side_decoration(view);
+        wlr_xdg_toplevel_set_size(view.toplevel, 0, 0);
+        return;
+    }
+    if !view.mapped  return;
+
+    serial := view.toplevel.base.current.configure_serial;
+    if view.late_serial && serial >= view.late_serial {
+        // What is under the pointer may change once the scene has handled this commit.
+        view.late_serial = 0;
+        wl_event_loop_add_idle(server.event_loop, on_refocus_idle, null);
+    }
+    transaction_commit(view, view.resize_serial && serial >= view.resize_serial);
+
+    // Nothing is pending, so the commit can be shown as it is.
+    if view.resize_serial || view.snapshot || !rect_equal(view.rect, view.current)  return;
+
+    if is_floating(view) && !view.fullscreen && !view.late_serial && server.grab.view != view {
+        // Floating clients choose their own size.
+        geometry := view.toplevel.base.geometry;
+        view.rect.width  = geometry.width  + 2 * config.border_width;
+        view.rect.height = geometry.height + 2 * config.border_width;
+        view.floating_rect.width  = view.rect.width;
+        view.floating_rect.height = view.rect.height;
+    }
+    view_apply(view);
+}
+
+on_view_map :: (view: *View, _: *void) {
+    view.mapped = true;
+    if view.x11 {
+        x11_create_nodes(view);
+        if view.unmanaged {
+            x11_map_unmanaged(view);
+            return;
+        }
+    }
+    view.output = server.selected_output;
+    view.tags   = ifx view.output then view.output.tags else 1;
+
+    parent := view_parent(view);
+    if parent {
+        view.output = parent.output;
+        view.tags   = parent.tags;
+    }
+    view.floating = wants_floating(view);
+    if !parent  apply_rules(view);
+
+    geometry := view_geometry(view);
+    width    := geometry.width  + 2 * config.border_width;
+    height   := geometry.height + 2 * config.border_width;
+    area: Rect;
+    if view.output  area = view.output.usable;
+    view.floating_rect = .{area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height};
+    view.rect = view.floating_rect;
+
+    for server.views {
+        if it != parent && it.fullscreen && view_visible(it, view.output) && (it.tags & view.tags) {
+            view_set_fullscreen(it, false);
+        }
+    }
+
+    array_insert_at(*server.views, view, 0);
+    array_add(*server.focus_stack, view);
+    foreign_toplevel_create(view);
+    taskbar_add(view);
+    // The node stays disabled until the transaction shows it at its new size.
+    if view_wants_fullscreen(view) {
+        view.fullscreen = true;
+        view_tell_fullscreen(view, true);
+    }
+
+    // A rule may have sent it to a tag that is not on screen.
+    if view_visible(view, view.output)  focus_view(view);
+    arrange(view.output);
+}
+
+apply_rules :: (view: *View) {
+    tags: u32;
+
+    for config.rules {
+        if !rule_matches(it, view)  continue;
+
+        view.floating ||= it.floating;
+        tags |= it.tags;
+        if it.output >= 0 && it.output < server.outputs.count && !server.outputs[it.output].mirror.source {
+            view_set_output(view, server.outputs[it.output]);
+        }
+    }
+    if tags  view.tags = tags;
+}
+
+on_view_unmap :: (view: *View, _: *void) {
+    view.mapped = false;
+    if view.unmanaged {
+        x11_unmap_unmanaged(view);
+        return;
+    }
+    if server.grab.view == view  end_grab();
+    foreign_toplevel_destroy(view);
+    taskbar_remove(view);
+
+    // Keep showing the view until the others have redrawn into its space.
+    ghost := snapshot(*view.tree.node, view.tree.node.parent);
+    if ghost  array_add(*server.ghosts, ghost);
+    drop_snapshot(view);
+    view.resize_serial = 0;
+    view.late_serial   = 0;
+    view.current       = .{};
+
+    array_ordered_remove_by_value(*server.views,       view);
+    array_ordered_remove_by_value(*server.focus_stack, view);
+    wlr_scene_node_set_enabled(*view.tree.node, false);
+    // An X11 window can get another surface later, so its nodes are made again on map.
+    if view.x11  destroy_nodes(view);
+
+    focus_top();
+    arrange(view.output);
+}
+
+on_view_destroy :: (view: *View, _: *void) {
+    unlisten(*view.map, *view.unmap, *view.commit, *view.destroy);
+    unlisten(*view.request_move, *view.request_resize, *view.request_maximize, *view.request_fullscreen);
+    unlisten(*view.decoration_mode, *view.decoration_destroy);
+    unlisten(*view.set_title, *view.set_app_id);
+    unlisten(*view.associate, *view.dissociate, *view.set_hints, *view.set_geometry,
+             *view.request_activate, *view.request_configure);
+    if view.x11  view.x11.data = null;
+    destroy_nodes(view);
+    free(view);
+}
+
+on_view_renamed :: (view: *View, _: *void) {
+    if !view.mapped  return;
+    foreign_toplevel_update(view);
+    taskbar_rename(view);
+    print_status();
+}
+
+view_from_toplevel :: (toplevel: *wlr_xdg_toplevel) -> *View {
+    if !toplevel  return null;
+    for server.views  if it.toplevel == toplevel  return it;
+    return null;
+}
+
+view_visible :: (view: *View, output: *Output) -> bool {
+    return output != null && view.output == output && (view.tags & output.tags) != 0;
+}
+
+is_floating :: (view: *View) -> bool {
+    return view.floating || (view.output != null && view.output.layout == .FLOATING);
+}
+
+view_set_output :: (view: *View, output: *Output) {
+    view.output = output;
+    if !output  return;
+    view.tags = output.tags;
+    // A fullscreen view takes its size from the output; this is what it goes back to.
+    if output.usable.width > 0 && output.usable.height > 0 {
+        view.floating_rect.width  = min(view.floating_rect.width,  output.usable.width);
+        view.floating_rect.height = min(view.floating_rect.height, output.usable.height);
+    }
+    view.floating_rect.x = output.usable.x + (output.usable.width  - view.floating_rect.width)  / 2;
+    view.floating_rect.y = output.usable.y + (output.usable.height - view.floating_rect.height) / 2;
+}
+
+// The first matching rule with an output wins over the parent-less default.
+initial_output :: (view: *View) -> *Output {
+    parent := view_from_toplevel(view.toplevel.parent);
+    if parent  return parent.output;
+
+    output := server.selected_output;
+    for config.rules {
+        if rule_matches(it, view) && it.output >= 0 && it.output < server.outputs.count &&
+           !server.outputs[it.output].mirror.source {
+            output = server.outputs[it.output];  // The last one wins, as in apply_rules.
+        }
+    }
+    return output;
+}
+
+initial_floating :: (view: *View, output: *Output) -> bool {
+    if view.toplevel.parent || has_fixed_size(view)  return true;
+    if output && output.layout == .FLOATING  return true;
+    for config.rules  if it.floating && rule_matches(it, view)  return true;
+    return false;
+}
+
+rule_matches :: (rule: Rule, view: *View) -> bool {
+    if rule.app_id && !contains(to_string(view_app_id(view)), rule.app_id)  return false;
+    if rule.title  && !contains(to_string(view_title(view)),  rule.title)   return false;
+    return true;
+}
+
+// Both of these need a client new enough to understand them.
+set_tiled :: (view: *View, tiled: bool) {
+    if view.x11 {
+        // X11 has no tiled state; maximized is the closest.
+        if view.x11.maximized_horz != tiled || view.x11.maximized_vert != tiled {
+            wlr_xwayland_surface_set_maximized(view.x11, tiled, tiled);
+        }
+        return;
+    }
+    edges: u32;
+    if tiled  edges = xx (wlr_edges.TOP | .BOTTOM | .LEFT | .RIGHT);
+
+    if wl_resource_get_version(view.toplevel.resource) >= TILED_SINCE_VERSION {
+        if view.toplevel.scheduled.tiled != edges  wlr_xdg_toplevel_set_tiled(view.toplevel, edges);
+    } else if view.toplevel.scheduled.maximized != tiled {
+        // Old clients only drop their rounded corners when maximized.
+        wlr_xdg_toplevel_set_maximized(view.toplevel, tiled);
+    }
+}
+
+// Lets hidden clients stop drawing.
+set_suspended :: (view: *View, suspended: bool) {
+    if view.x11  return;
+    if wl_resource_get_version(view.toplevel.resource) < SUSPENDED_SINCE_VERSION  return;
+    if view.toplevel.scheduled.suspended != suspended  wlr_xdg_toplevel_set_suspended(view.toplevel, suspended);
+}
+
+// The largest window geometry that fits on the output.
+set_bounds :: (view: *View, output: *Output) {
+    if view.x11  return;
+    if wl_resource_get_version(view.toplevel.resource) < BOUNDS_SINCE_VERSION  return;
+
+    width  := max(output.usable.width  - 2*config.border_width, 0);
+    height := max(output.usable.height - 2*config.border_width, 0);
+    bounds := view.toplevel.scheduled.bounds;
+    if bounds.width != width || bounds.height != height {
+        wlr_xdg_toplevel_set_bounds(view.toplevel, width, height);
+    }
+}
+
+// Respects the client's size hints and keeps the window reachable inside `area`.
+apply_bounds :: (view: *View, rect: Rect, area: Rect) -> Rect {
+    r := rect;
+    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    // wlroots asserts on a negative size, and 0 would let the client pick its own.
+    r.width  = max(r.width,  1 + 2*border);
+    r.height = max(r.height, 1 + 2*border);
+
+    if !view.fullscreen {
+        min_width, min_height, max_width, max_height := view_size_hints(view);
+        r.width  = max(r.width,  min_width  + 2*border);
+        r.height = max(r.height, min_height + 2*border);
+        // Compared this way round because some clients set INT_MAX.
+        if max_width  > 0 && max_width  < r.width  - 2*border  r.width  = max_width  + 2*border;
+        if max_height > 0 && max_height < r.height - 2*border  r.height = max_height + 2*border;
+    }
+
+    if r.x >= area.x + area.width    r.x = area.x + area.width  - r.width;
+    if r.y >= area.y + area.height   r.y = area.y + area.height - r.height;
+    if r.x + r.width  <= area.x      r.x = area.x;
+    if r.y + r.height <= area.y      r.y = area.y;
+    return r;
+}
+
+// Asks for a new geometry. It reaches the screen through a transaction,
+// except while the view is being dragged, where waiting would lag the pointer.
+view_set_rect :: (view: *View, rect: Rect) {
+    interactive := server.grab.view == view;
+
+    area: Rect;
+    if interactive {
+        box: wlr_box;
+        wlr_output_layout_get_box(server.output_layout, null, *box);
+        area = .{box.x, box.y, box.width, box.height};
+    } else if view.output {
+        area = view.output.usable;
+    }
+    view.rect = apply_bounds(view, rect, area);
+
+    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    width  := view.rect.width  - 2*border;
+    height := view.rect.height - 2*border;
+    serial, changed := view_configure(view, width, height, border);
+    if changed  view.resize_serial = serial;
+    else if view.x11  view.resize_serial = 0;
+
+    if interactive || (!view.resize_serial && rect_equal(view.rect, view.current)) {
+        if view.resize_serial  view.late_serial = view.resize_serial;
+        view.resize_serial = 0;
+        view_apply(view);
+        return;
+    }
+
+    if view.resize_serial {
+        // Show the old contents until then, not new buffers at the old position.
+        if !view.snapshot && view.tree.node.enabled {
+            view.snapshot = snapshot(*view.surface.node, view.tree);
+            if view.snapshot  wlr_scene_node_set_enabled(*view.surface.node, false);
+        }
+        // The scene sends no frame events to hidden surfaces, and the client may need one to redraw.
+        send_frame_done(view);
+    }
+    transaction_schedule();
+}
+
+// Puts the layer, borders and clip on screen according to view.rect.
+view_apply :: (view: *View) {
+    layer: Scene_Layer = .TILE;
+    parent := view_parent(view);
+    if view.fullscreen || (parent && parent.fullscreen)  layer = .FULLSCREEN;
+    else if is_floating(view)                            layer = .FLOAT;
+    tree := server.layers[layer];
+    if view.tree.node.parent != tree  wlr_scene_node_reparent(*view.tree.node, tree);
+
+    view.current = view.rect;
+    drop_snapshot(view);
+
+    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    r := view.rect;
+
+    wlr_scene_node_set_position(*view.tree.node, r.x, r.y);
+    wlr_scene_node_set_position(*view.surface.node, border, border);
+
+    edges := Rect.[
+        .{0,                0,                 r.width, border},
+        .{0,                r.height - border, r.width, border},
+        .{0,                border,            border,  r.height - 2*border},
+        .{r.width - border, border,            border,  r.height - 2*border},
+    ];
+    for view.borders {
+        e := edges[it_index];
+        wlr_scene_node_set_position(*it.node, e.x, e.y);
+        wlr_scene_rect_set_size(it, max(e.width, 0), max(e.height, 0));
+    }
+
+    geometry := view_geometry(view);
+    clip: wlr_box;
+    clip.x      = geometry.x;
+    clip.y      = geometry.y;
+    clip.width  = r.width  - 2*border;
+    clip.height = r.height - 2*border;
+    wlr_scene_subsurface_tree_set_clip(*view.surface.node, *clip);
+    if view.capture_surface  wlr_scene_subsurface_tree_set_clip(*view.capture_surface.node, *clip);
+}
+
+view_set_fullscreen :: (view: *View, fullscreen: bool) {
+    view.fullscreen = fullscreen;
+    view_tell_fullscreen(view, fullscreen);
+    arrange(view.output);
+}
+
+on_request_fullscreen :: (view: *View, _: *void) {
+    if !view.toplevel.base.initialized  return;
+    if view.mapped  view_set_fullscreen(view, view.toplevel.requested.fullscreen);
+    else            wlr_xdg_surface_schedule_configure(view.toplevel.base);
+}
+
+// Maximize does nothing here. Clients older than xdg-shell 5 still expect a configure
+// in reply; newer ones are told through wm_capabilities not to ask.
+on_request_maximize :: (view: *View, _: *void) {
+    if view.toplevel.base.initialized && wl_resource_get_version(view.toplevel.resource) < WM_CAPABILITIES_SINCE_VERSION {
+        wlr_xdg_surface_schedule_configure(view.toplevel.base);
+    }
+}
+
+on_request_move :: (view: *View, _: *void) {
+    if view.mapped && is_floating(view)  begin_grab(view, .MOVE, 0);
+}
+
+on_request_resize :: (view: *View, data: *void) {
+    event := cast(*wlr_xdg_toplevel_resize_event) data;
+    if view.mapped && is_floating(view)  begin_grab(view, .RESIZE, event.edges);
+}
+
+on_new_decoration :: (_: *Server, data: *void) {
+    decoration := cast(*wlr_xdg_toplevel_decoration_v1) data;
+    tree := cast(*wlr_scene_tree) decoration.toplevel.base.data;
+    view := cast(*View) tree.node.parent.node.data;
+
+    view.decoration = decoration;
+    listen(*view.decoration_mode,    *decoration.events.request_mode, view, on_decoration_mode);
+    listen(*view.decoration_destroy, *decoration.events.destroy,      view, on_decoration_destroy);
+    set_server_side_decoration(view);
+}
+
+on_decoration_mode :: (view: *View, _: *void) {
+    set_server_side_decoration(view);
+}
+
+on_decoration_destroy :: (view: *View, _: *void) {
+    view.decoration = null;
+    unlisten(*view.decoration_mode, *view.decoration_destroy);
+}
+
+// A configure can't be sent before the initial commit; on_view_commit calls this again then.
+set_server_side_decoration :: (view: *View) {
+    if view.decoration && view.toplevel.base.initialized {
+        wlr_xdg_toplevel_decoration_v1_set_mode(view.decoration, .SERVER_SIDE);
+    }
+}
+
+// xdg views get their nodes when they are created; X11 ones only once they have a surface.
+x11_create_nodes :: (view: *View) {
+    view.unmanaged = view.x11.override_redirect;
+    layer: Scene_Layer = ifx view.unmanaged then Scene_Layer.UNMANAGED else .TILE;
+    view.tree    = wlr_scene_tree_create(server.layers[layer]);
+    view.surface = wlr_scene_subsurface_tree_create(view.tree, view.x11.surface);
+    view.tree.node.data = view;
+
+    if view.unmanaged  return;
+    color := config.border_normal;
+    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *color);
+    wlr_scene_node_set_enabled(*view.tree.node, false);  // Until the first transaction.
+}
+
+destroy_nodes :: (view: *View) {
+    if !view.tree  return;
+    wlr_scene_node_destroy(*view.tree.node);
+    view.tree    = null;
+    view.surface = null;
+    for * view.borders  it.* = null;
+}
+
+x11_map_unmanaged :: (view: *View) {
+    // Not a kind hit_test treats as a window: it takes pointer events and nothing else.
+    view.kind = .UNMANAGED;
+    wlr_scene_node_set_position(*view.tree.node, view.x11.x, view.x11.y);
+
+    if server.locked  return;
+    if wlr_xwayland_surface_override_redirect_wants_focus(view.x11) &&
+       wlr_xwayland_surface_icccm_input_model(view.x11) != .NONE {
+        previous := server.seat.keyboard_state.focused_surface;
+        if previous  deactivate(previous);
+        view_activate(view, true);
+        send_keyboard_enter(view.x11.surface);
+    }
+}
+
+x11_unmap_unmanaged :: (view: *View) {
+    had_keyboard := server.seat.keyboard_state.focused_surface == view.x11.surface;
+    destroy_nodes(view);
+    view.kind = .VIEW;
+    if had_keyboard  focus_top();
+    pointer_refocus();
+}
