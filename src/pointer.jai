@@ -47,10 +47,23 @@ pointer_init :: () {
     drag_icons = wlr_scene_tree_create(*server.scene.tree);
 }
 
+inherited_theme: string;
+
 // Also used when cursor-size changes.
 load_cursor_theme :: () {
     old := server.xcursor;
-    server.xcursor = wlr_xcursor_manager_create(null, config.cursor_size);
+    // wlroots does not read XCURSOR_THEME itself. Kept from before we first set it.
+    if !old && Posix.getenv("XCURSOR_THEME")  inherited_theme = copy_string(to_string(Posix.getenv("XCURSOR_THEME")));
+    theme := config.cursor_theme;
+    if !theme  theme = inherited_theme;
+    name: *u8;
+    if theme {
+        name = temp_c_string(theme);
+        Posix.setenv("XCURSOR_THEME", name, 1);
+    } else {
+        Posix.unsetenv("XCURSOR_THEME");
+    }
+    server.xcursor = wlr_xcursor_manager_create(name, config.cursor_size);
     Posix.setenv("XCURSOR_SIZE", to_c_string(tprint("%", config.cursor_size),, temp), 1);  // So clients match.
     if old {
         wlr_cursor_set_xcursor(server.cursor, server.xcursor, "default");
@@ -66,36 +79,40 @@ configure_pointer :: (device: *wlr_input_device) {
     if !wlr_input_device_is_libinput(device)  return;  // Nested and headless backends.
     handle := wlr_libinput_get_device_handle(device);
 
-    if libinput_device_config_tap_get_finger_count(handle) {
-        libinput_device_config_tap_set_enabled(handle, xx ifx config.tap_to_click then 1 else 0);
-        libinput_device_config_tap_set_drag_enabled(handle, xx ifx config.tap_and_drag then 1 else 0);
-        libinput_device_config_tap_set_drag_lock_enabled(handle, xx ifx config.drag_lock then 1 else 0);
-        libinput_device_config_tap_set_button_map(handle, config.tap_button_map);
+    // Only touchpads can tap, which is how they are told from mice.
+    touchpad := libinput_device_config_tap_get_finger_count(handle) > 0;
+    settings := ifx touchpad then *config.touchpad else *config.mouse;
+
+    if touchpad {
+        libinput_device_config_tap_set_enabled(handle, xx ifx settings.tap_to_click then 1 else 0);
+        libinput_device_config_tap_set_drag_enabled(handle, xx ifx settings.tap_and_drag then 1 else 0);
+        libinput_device_config_tap_set_drag_lock_enabled(handle, xx ifx settings.drag_lock then 1 else 0);
+        libinput_device_config_tap_set_button_map(handle, settings.tap_button_map);
     }
     if libinput_device_config_scroll_has_natural_scroll(handle) {
-        libinput_device_config_scroll_set_natural_scroll_enabled(handle, xx ifx config.natural_scroll then 1 else 0);
+        libinput_device_config_scroll_set_natural_scroll_enabled(handle, xx ifx settings.natural_scroll then 1 else 0);
     }
     if libinput_device_config_dwt_is_available(handle) {
-        libinput_device_config_dwt_set_enabled(handle, xx ifx config.disable_while_typing then 1 else 0);
+        libinput_device_config_dwt_set_enabled(handle, xx ifx settings.disable_while_typing then 1 else 0);
     }
     if libinput_device_config_left_handed_is_available(handle) {
-        libinput_device_config_left_handed_set(handle, xx ifx config.left_handed then 1 else 0);
+        libinput_device_config_left_handed_set(handle, xx ifx settings.left_handed then 1 else 0);
     }
     if libinput_device_config_middle_emulation_is_available(handle) {
-        libinput_device_config_middle_emulation_set_enabled(handle, xx ifx config.middle_emulation then 1 else 0);
+        libinput_device_config_middle_emulation_set_enabled(handle, xx ifx settings.middle_emulation then 1 else 0);
     }
     if libinput_device_config_scroll_get_methods(handle) != xx libinput_config_scroll_method.NO_SCROLL {
-        libinput_device_config_scroll_set_method(handle, config.scroll_method);
+        libinput_device_config_scroll_set_method(handle, settings.scroll_method);
     }
     if libinput_device_config_click_get_methods(handle) != xx libinput_config_click_method.NONE {
-        libinput_device_config_click_set_method(handle, config.click_method);
+        libinput_device_config_click_set_method(handle, settings.click_method);
     }
     if libinput_device_config_send_events_get_modes(handle) {
-        libinput_device_config_send_events_set_mode(handle, xx config.send_events);
+        libinput_device_config_send_events_set_mode(handle, xx settings.send_events);
     }
     if libinput_device_config_accel_is_available(handle) {
-        libinput_device_config_accel_set_profile(handle, config.accel_profile);
-        libinput_device_config_accel_set_speed(handle, config.accel_speed);
+        libinput_device_config_accel_set_profile(handle, settings.accel_profile);
+        libinput_device_config_accel_set_speed(handle, settings.accel_speed);
     }
 }
 

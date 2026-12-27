@@ -77,12 +77,15 @@ mark_urgent :: (view: *View) {
 
 #scope_file
 
-// A window asking for attention is marked, not focused.
+// A window asking for attention is marked, or with focus-on-activation brought up.
 on_request_activate :: (_: *Server, data: *void) {
     event := cast(*wlr_xdg_activation_v1_request_activate_event) data;
     for server.views {
         if view_surface(it) != event.surface  continue;
-        if it != focused_view()  mark_urgent(it);
+        // Without a seat on the token, no user action is behind the request.
+        if it != focused_view() && !(config.focus_on_activation && event.token.seat && reveal(it)) {
+            mark_urgent(it);
+        }
         return;
     }
 }

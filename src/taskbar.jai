@@ -61,14 +61,7 @@ taskbar_sync :: () {
 manager: *wlr_foreign_toplevel_manager_v1;
 
 on_activate :: (view: *View, _: *void) {
-    if !view.output || server.locked  return;
-    server.selected_output = view.output;
-    if !view_visible(view, view.output) {
-        argument: Argument;
-        argument.i = xx view.tags;
-        view_tags(argument);
-    }
-    focus_view(view);
+    reveal(view);
 }
 
 on_fullscreen :: (view: *View, data: *void) {

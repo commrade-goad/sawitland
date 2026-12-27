@@ -29,10 +29,12 @@ xcb-xfixes development packages.
 small lisp. Start from `config.example.jl`. Saving it, or a file it `require`s, applies it;
 with a mistake in it the old settings stay and the error is logged.
 
+- `(input "touchpad" 'natural-scroll t ...)`: the target is `"keyboard"`, `"touchpad"`, `"mouse"` or
+  `""` for all of them.
 - `(set 'name value)`: the settings are the fields of `Config` in `src/config.jai`, with `-`
   for `_` (`xkb_layout` is `xkb-layout`). Colors are `0xRRGGBBAA`.
 - `(bind "Mod+x" 'action arg)`, `(mouse "Mod+Left" 'move)`, `(scroll "Mod+Up" ...)`,
-  `(unbind "Mod+x")`, `(unbind-all)`
+  `(unbind "Mod+x")`, `(unbind-all)`, and `(bind-locked ...)` for spawns that work on the lock screen
 - `(rule 'app-id "x" 'title "y" 'tag 2 'floating t 'output 1)`, applies to new windows
 - `(monitor ...)` also takes `'mode "1920x1080@60"`, `'custom-mode t`, `'modeline "..."`,
   `'subpixel "rgb"` and `'scale-filter "nearest"`
@@ -43,8 +45,11 @@ with a mistake in it the old settings stay and the error is logged.
   file with a mistake runs nothing. What they start is not killed when sawitland quits.
 
 Actions: spawn quit close focus-next move-in-stack zoom mfact nmaster layout
-toggle-floating toggle-fullscreen view tag toggle-view toggle-tag focus-output
+toggle-floating toggle-fullscreen toggle-sticky view tag toggle-view toggle-tag focus-output
 move-to-output, and for the mouse move resize.
+
+A monitor also takes `'adaptive-sync t`, `'icc "~/display.icc"` and `'hdr t` (color profiles and
+HDR need `WLR_RENDERER=vulkan`).
 
 ## IPC
 
@@ -58,12 +63,97 @@ prints the value of the last expression:
 It exits 1 if the code failed, and 2 if there was no sawitland to send it to. Any other client
 works too: send the code, close the writing side, and read the reply.
 
-- Actions take what `bind` does: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, ...
-- `(set 'name value)` changes a setting; `(get 'name)` reads it, `(get)` reads them all.
-- `bind`, `unbind`, `unbind-all`, `mouse`, `scroll`, `gesture`, `rule` and `monitor` change the
-  running lists as they would in `config.jl`. A `rule` affects windows opened after it.
-  `monitor` needs a `'name` and keeps what it does not mention; `'mirror ""` stops mirroring.
-- `(reload)` reloads `config.jl`, which drops everything changed over the socket.
+- Actions take what `bind` does: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, ... They are
+  refused while the session is locked.
+- `(set 'name value)` changes a setting and `(get 'name)` reads it, see below.
+- `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, `gesture`, `rule`, `monitor` and
+  `input` change what is running as they would in `config.jlisp`. A `rule` affects windows opened
+  after it. `monitor` needs a `'name` and keeps what it does not mention; `'mirror ""` stops
+  mirroring.
+- Changes made over the socket last until the config is reloaded, by saving a file or `(reload)`.
+
+### Reading and changing settings
+
+    mandor-jaluk "(get 'gap)"                                  # 6
+    mandor-jaluk "(set 'gap 12)"                               # applied at once
+    mandor-jaluk "(set 'gap (+ (get 'gap) 2))"                 # relative change
+    mandor-jaluk "(set 'sloppy-focus (not (get 'sloppy-focus)))"   # toggle
+    mandor-jaluk "(get)"                                       # every setting
+    mandor-jaluk "(field (get 'touchpad) 'natural-scroll)"     # one input value
+    mandor-jaluk "(input \"touchpad\" 'accel-speed 0.3)"
+
+`set` takes one name and one value. A wrong name or value is an error and changes nothing. Yes/no
+settings take `t` or `nil`. Colors are `0xRRGGBBAA` numbers, and `get` gives them back the same way.
+
+Look and layout:
+
+| name | takes | default | |
+|---|---|---|---|
+| `border-width` | 0 to 100 | 2 | |
+| `gap` | 0 to 500 | 6 | |
+| `root-color` | color | `0x1c1c21ff` | behind everything |
+| `border-normal` | color | `0x45454cff` | |
+| `border-focused` | color | `0x5c8cccff` | |
+| `border-urgent` | color | `0xcc4c4cff` | |
+| `fullscreen-color` | color | `0x000000ff` | around a fullscreen window |
+| `locked-color` | color | `0x1a1a1aff` | under the lock screen |
+| `master-factor` | 0.1 to 0.9 | 0.55 | monitors with their own `'mfact` keep it |
+| `master-count` | 0 to 100 | 1 | monitors with their own `'nmaster` keep it |
+| `cursor-size` | 8 to 256 | 24 | |
+| `cursor-theme` | string | `""` | `""` takes `XCURSOR_THEME` |
+
+Behaviour:
+
+| name | takes | default | |
+|---|---|---|---|
+| `mod` | `"alt"` `"super"` `"ctrl"` `"shift"` | `"alt"` | what `Mod` means in bindings |
+| `snap` | 0 to 500 | 32 | how close a dragged window sticks to an edge |
+| `sloppy-focus` | `t` `nil` | `t` | focus follows the pointer |
+| `allow-tearing` | `t` `nil` | `t` | for a fullscreen window that asks |
+| `focus-on-activation` | `t` `nil` | `nil` | go to a window that asks for attention |
+| `tag-count` | 1 to 31 | 9 | how many tags `view-step` goes through |
+| `number-keys` | read only | `t` | built in tag keys; `(unbind-all)` turns them off |
+
+Keyboard. `""` takes `XKB_DEFAULT_LAYOUT` and friends from the environment:
+
+| name | takes | default |
+|---|---|---|
+| `xkb-rules` `xkb-model` `xkb-layout` `xkb-variant` `xkb-options` | string | `""` |
+| `repeat-rate` | 0 to 1000 per second | 35 |
+| `repeat-delay` | 1 to 10000 ms | 250 |
+
+Touchscreens and drawing tablets:
+
+| name | takes | default |
+|---|---|---|
+| `touch-output` | monitor name | `""`, what the device says |
+| `tablet-output` | monitor name | `""`, all monitors |
+
+Touchpads and mice are changed with `(input target 'name value ...)`, where the target is
+`"touchpad"`, `"mouse"` or `""` for both, and read with `(get 'touchpad)` or `(get 'mouse)`.
+`(input "keyboard" ...)` takes the keyboard names above.
+
+| name | takes | default |
+|---|---|---|
+| `tap-to-click` `tap-and-drag` | `t` `nil` | `t` |
+| `drag-lock` | `t` `nil` | `nil` |
+| `tap-button-map` | `"lrm"` `"lmr"` | `"lrm"` |
+| `natural-scroll` | `t` `nil` | touchpad `t`, mouse `nil` |
+| `disable-while-typing` | `t` `nil` | `t` |
+| `left-handed` `middle-emulation` | `t` `nil` | `nil` |
+| `scroll-method` | `"none"` `"2fg"` `"edge"` `"button"` | `"2fg"` |
+| `click-method` | `"none"` `"button-areas"` `"clickfinger"` | `"button-areas"` |
+| `send-events` | `"enabled"` `"disabled"` `"disabled-on-external-mouse"` | `"enabled"` |
+| `accel-profile` | `"adaptive"` `"flat"` | `"adaptive"` |
+| `accel-speed` | -1 to 1 | 0 |
+
+A device ignores what it cannot do; `(inputs)` shows what each one actually uses. `(set 'name value)`
+also accepts these names and applies them to touchpads and mice alike, but `get` does not.
+
+There is no `get` for single monitor settings: `(outputs)` shows what the monitors are doing and
+`(monitor-rules)` what was asked for.
+
+### Queries
 
 Queries answer with `(key value ...)`, or a list of those; `(field list 'key)` picks one
 value, and `nil` means off or not there:
@@ -81,10 +171,6 @@ The full set of keys is in `src/ipc_query.jai`.
 
 One interpreter serves every client, so definitions stay until sawitland exits. A request that runs too long
 fails, as does a string over 1 MB or more than 16 MB of them.
-
-Also: `(gesture "3+Left" 'view-step 1)`, `(set 'touch-output "eDP-1")`, and on a monitor
-`'adaptive-sync t`, `'icc "~/display.icc"` and `'hdr t` (color profiles and HDR need
-`WLR_RENDERER=vulkan`). `(set 'tablet-output "DP-1")` maps a drawing tablet.
 
 ## Layout
 

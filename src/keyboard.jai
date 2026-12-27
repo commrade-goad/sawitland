@@ -227,8 +227,6 @@ run_binding :: (keyboard: *Keyboard, evdev_code: u32) -> handled: bool, repeatab
         return true, false;
     }
 
-    if server.locked      return false, false;  // Only VT switching works on the lock screen.
-
     // The unshifted symbol first, so Mod+Shift+1 can be written as "1" with SHIFT, then the
     // shifted one, for symbols and layouts (like AZERTY's digits) that only exist there.
     layout := xkb_state_key_get_layout(wlr.xkb_state, code);
@@ -245,6 +243,15 @@ run_binding :: (keyboard: *Keyboard, evdev_code: u32) -> handled: bool, repeatab
 }
 
 run_symbol :: (keyboard: *Keyboard, sym: xkb_keysym_t, mods: u32) -> handled: bool, repeatable: bool {
+    // These work on the lock screen too, and are the only ones that do.
+    for config.locked_keys {
+        if it.sym == sym && mods_match(it.mods, mods) {
+            it.action(it.argument);
+            return true, is_repeatable_action(it.action);
+        }
+    }
+    if server.locked  return false, false;
+
     for config.keys {
         if it.sym == sym && mods_match(it.mods, mods) {
             if keyboard.wlr.keymap  wlr_seat_set_keyboard(server.seat, keyboard.wlr);
@@ -253,7 +260,7 @@ run_symbol :: (keyboard: *Keyboard, sym: xkb_keysym_t, mods: u32) -> handled: bo
         }
     }
 
-    if config.number_keys && sym >= XKB_KEY_1 && sym < XKB_KEY_1 + TAG_COUNT && (mods & config.mod) {
+    if config.number_keys && sym >= XKB_KEY_1 && sym <= XKB_KEY_9 && (mods & config.mod) {
         argument: Argument;
         argument.i = 1 << (sym - XKB_KEY_1);
         extra := mods & ~config.mod;

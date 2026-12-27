@@ -87,13 +87,36 @@ toggle_fullscreen :: (argument: Argument) {
     if view  view_set_fullscreen(view, !view.fullscreen);
 }
 
+// Keeps the focused window in view whatever tags are shown.
+toggle_sticky :: (argument: Argument) {
+    view := focused_view();
+    if !view  return;
+    view.sticky = !view.sticky;
+    arrange(view.output);
+    focus_top();
+}
+
+// Shows the view's tags and focuses it. False if that cannot be done now.
+reveal :: (view: *View) -> bool {
+    if !view.output || server.locked  return false;
+    server.selected_output = view.output;
+    if !view_visible(view, view.output) {
+        argument: Argument;
+        argument.i = xx view.tags;
+        view_tags(argument);
+    }
+    focus_view(view);
+    return true;
+}
+
 // The tag `i` places along from the lowest one shown, wrapping around.
 view_step :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;
     current := 0;
-    for < 0..TAG_COUNT - 1  if output.tags & (1 << cast(u32) it)  current = it;
-    next := (current + argument.i % TAG_COUNT + TAG_COUNT) % TAG_COUNT;
+    for < 0..MAX_TAGS - 1  if output.tags & (1 << cast(u32) it)  current = it;
+    count := config.tag_count;
+    next  := (current + argument.i % count + count) % count;
     step: Argument;
     step.i = 1 << next;
     view_tags(step);

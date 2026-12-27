@@ -108,7 +108,7 @@ on_set_geometry :: (view: *View, _: *void) {
 on_x11_activate :: (view: *View, _: *void) {
     if !view.mapped || view.unmanaged  return;
     if view == focused_view()  view_activate(view, true);
-    else                       mark_urgent(view);
+    else if !(config.focus_on_activation && reveal(view))  mark_urgent(view);
 }
 
 on_set_hints :: (view: *View, _: *void) {

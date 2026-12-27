@@ -91,7 +91,7 @@ apply_config :: (old: *Config) {
         if it.device.type == .TOUCH   map_touch_device(it.device);
         if it.device.type == .TABLET  map_tablet_device(it.device);
     }
-    if old.cursor_size != config.cursor_size  load_cursor_theme();
+    if old.cursor_size != config.cursor_size || old.cursor_theme != config.cursor_theme  load_cursor_theme();
 
     // Only what changed in the file, so that adjustments made while running survive.
     for output: server.outputs {

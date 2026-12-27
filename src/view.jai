@@ -3,6 +3,7 @@ Rule :: struct {
     title:    string;
     tags:     u32;       // 0 keeps the tags on screen.
     floating: bool;
+    sticky:   bool;      // Shown on every tag of its output.
     output:   int = -1;  // Index into server.outputs.
 }
 
@@ -31,6 +32,7 @@ View :: struct {
 
     mapped, floating, fullscreen: bool;
     urgent:  bool;
+    sticky:  bool;
     foreign: *wlr_ext_foreign_toplevel_handle_v1;
     taskbar: *Taskbar_Handle;
 
@@ -181,6 +183,7 @@ apply_rules :: (view: *View) {
         if !rule_matches(it, view)  continue;
 
         view.floating ||= it.floating;
+        view.sticky   ||= it.sticky;
         tags |= it.tags;
         if it.output >= 0 && it.output < server.outputs.count && !server.outputs[it.output].mirror.source {
             view_set_output(view, server.outputs[it.output]);
@@ -243,7 +246,7 @@ view_from_toplevel :: (toplevel: *wlr_xdg_toplevel) -> *View {
 }
 
 view_visible :: (view: *View, output: *Output) -> bool {
-    return output != null && view.output == output && (view.tags & output.tags) != 0;
+    return output != null && view.output == output && (view.sticky || (view.tags & output.tags) != 0);
 }
 
 is_floating :: (view: *View) -> bool {

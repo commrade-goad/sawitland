@@ -1,7 +1,7 @@
 // Settings and their defaults. ~/.config/sawitland/config.jlisp changes them while sawitland runs,
 // see config_lisp.jai; nothing here has to be edited for that.
 
-TAG_COUNT :: 9;
+MAX_TAGS :: 31;  // Tags are bits, see `tag-count` for how many view-step visits.
 
 SHIFT :: cast(u32) wlr_keyboard_modifier.SHIFT;
 CTRL  :: cast(u32) wlr_keyboard_modifier.CTRL;
@@ -14,6 +14,24 @@ Exec :: struct {
     once:    bool;  // Not again on a reload.
 }
 
+// What libinput is told, once for touchpads and once for everything else that points.
+// A device ignores what it cannot do. See (input ...) in config_lisp.jai.
+Pointer_Settings :: struct {
+    tap_to_click         := true;
+    tap_and_drag         := true;
+    drag_lock            := false;
+    tap_button_map       := libinput_config_tap_button_map.LRM;
+    natural_scroll       := true;
+    disable_while_typing := true;
+    left_handed          := false;
+    middle_emulation     := false;  // Left and right together click middle.
+    scroll_method        := libinput_config_scroll_method._2FG;
+    click_method         := libinput_config_click_method.BUTTON_AREAS;
+    send_events          := libinput_config_send_events_mode.ENABLED;
+    accel_profile        := libinput_config_accel_profile.ADAPTIVE;
+    accel_speed: float64 = 0;
+}
+
 Config :: struct {
     mod: u32 = ALT;
     number_keys := true;  // The built in tag bindings on 1 to 9.
@@ -22,6 +40,8 @@ Config :: struct {
     gap:           s32   = 6;
     master_factor: float = 0.55;
     master_count:  int   = 1;
+    tag_count:     int   = 9;
+    focus_on_activation := false;  // Jump to a window that asks for attention.
     snap:          s32   = 32;
     sloppy_focus   := true;
     allow_tearing  := true;  // Only for a fullscreen window that asks for it.
@@ -38,25 +58,16 @@ Config :: struct {
     repeat_rate:  s32 = 35;
     repeat_delay: s32 = 250;
     cursor_size:  u32 = 24;
+    cursor_theme: string;  // "" takes XCURSOR_THEME, or "default".
 
-    tap_to_click         := true;
-    tap_and_drag         := true;
-    drag_lock            := true;
-    tap_button_map       := libinput_config_tap_button_map.LRM;
-    natural_scroll       := true;
-    disable_while_typing := true;
-    left_handed          := false;
-    middle_emulation     := false;  // Left and right together click middle.
-    scroll_method        := libinput_config_scroll_method._2FG;
-    click_method         := libinput_config_click_method.BUTTON_AREAS;
-    send_events          := libinput_config_send_events_mode.ENABLED;
-    accel_profile        := libinput_config_accel_profile.ADAPTIVE;
-    accel_speed: float64 = 0;
+    touchpad: Pointer_Settings;
+    mouse := Pointer_Settings.{natural_scroll=false};  // And trackpoints.
 
     execs:         [..] Exec;
     rules:         [..] Rule;
     monitor_rules: [..] Monitor_Rule;
     keys:          [..] Key_Binding;
+    locked_keys:   [..] Key_Binding;  // From bind-locked.
     buttons:       [..] Button_Binding;
     axes:          [..] Axis_Binding;
     gestures:      [..] Gesture_Binding;
@@ -102,8 +113,8 @@ default_config :: () -> Config {
         .{MOD,         XKB_KEY_period, focus_output,      .{i=xx wlr_direction.RIGHT}},
         .{MOD|SHIFT,   XKB_KEY_comma,  move_to_output,    .{i=xx wlr_direction.LEFT}},
         .{MOD|SHIFT,   XKB_KEY_period, move_to_output,    .{i=xx wlr_direction.RIGHT}},
-        .{MOD,         XKB_KEY_0,      view_tags,         .{i=(1 << TAG_COUNT) - 1}},
-        .{MOD|SHIFT,   XKB_KEY_0,      tag_focused,       .{i=(1 << TAG_COUNT) - 1}},
+        .{MOD,         XKB_KEY_0,      view_tags,         .{i=(1 << MAX_TAGS) - 1}},
+        .{MOD|SHIFT,   XKB_KEY_0,      tag_focused,       .{i=(1 << MAX_TAGS) - 1}},
         .{MOD|SHIFT,   XKB_KEY_q,      quit,              .{}},
         .{CTRL|ALT,    XKB_KEY_BackSpace, quit,           .{}});
 
@@ -121,6 +132,7 @@ destroy_config :: (c: *Config) {
     array_reset(*c.rules);
     array_reset(*c.monitor_rules);
     array_reset(*c.keys);
+    array_reset(*c.locked_keys);
     array_reset(*c.buttons);
     array_reset(*c.axes);
     array_reset(*c.gestures);

@@ -72,6 +72,7 @@ ACTIONS := Action_Info.[
     .{"close",             close_focused,      .NONE,      false},
     .{"focus-next",        focus_next,         .STEP,      false},
     .{"move-in-stack",     move_in_stack,      .STEP,      false},
+    .{"toggle-sticky",     toggle_sticky,      .NONE,      false},
     .{"zoom",              zoom,               .NONE,      false},
     .{"mfact",             change_mfact,       .AMOUNT,    false},
     .{"nmaster",           change_nmaster,     .STEP,      false},
@@ -104,7 +105,9 @@ config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success:
     jl_init(*jl);
     defer jl_deinit(*jl);
     jl_define(*jl, "set",        native_set,        *loader);
+    jl_define(*jl, "input",      native_input,      *loader);
     jl_define(*jl, "bind",       native_bind,       *loader);
+    jl_define(*jl, "bind-locked", native_bind_locked, *loader);
     jl_define(*jl, "unbind",     native_unbind,     *loader);
     jl_define(*jl, "unbind-all", native_unbind_all, *loader);
     jl_define(*jl, "mouse",      native_mouse,      *loader);
@@ -134,6 +137,8 @@ config_set_running :: (jl: *Jl, args: *Jl_Object) {
 config_define_running :: (jl: *Jl) {
     running_loader.config = *config;
     jl_define(jl, "bind",       native_bind,            *running_loader);
+    jl_define(jl, "bind-locked", native_bind_locked,    *running_loader);
+    jl_define(jl, "input",      native_input_running);
     jl_define(jl, "unbind",     native_unbind,          *running_loader);
     jl_define(jl, "unbind-all", native_unbind_all,      *running_loader);
     jl_define(jl, "mouse",      native_mouse,           *running_loader);
@@ -235,11 +240,13 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
 // (set 'gap 10)
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     loader := cast(*Loader) data;
-    c := loader.config;
     name  := jl_to_string(jl, jl_next_arg(jl, *args));
     value := jl_next_arg(jl, *args);
-    if jl.failed  return jl_nil(jl);
+    if !jl.failed  set_setting(jl, loader.config, name, value);
+    return jl_nil(jl);
+}
 
+set_setting :: (jl: *Jl, c: *Config, name: string, value: *Jl_Object) {
     if name == {
         case "mod";
             mod := parse_modifier(jl_to_string(jl, value));
@@ -270,22 +277,84 @@ native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         case "repeat-rate";  c.repeat_rate  = xx number(jl, value, 0, 1000);
         case "repeat-delay"; c.repeat_delay = xx number(jl, value, 1, 10000);
         case "cursor-size";  c.cursor_size  = xx number(jl, value, 8, 256);
+        case "cursor-theme"; c.cursor_theme = keep(c, jl_to_string(jl, value));
+        case "tag-count";    c.tag_count    = xx number(jl, value, 1, MAX_TAGS);
+        case "focus-on-activation";  c.focus_on_activation = !jl_is_nil(value);
 
-        case "tap-to-click";          c.tap_to_click         = !jl_is_nil(value);
-        case "tap-and-drag";          c.tap_and_drag         = !jl_is_nil(value);
-        case "drag-lock";             c.drag_lock            = !jl_is_nil(value);
-        case "natural-scroll";        c.natural_scroll       = !jl_is_nil(value);
-        case "disable-while-typing";  c.disable_while_typing = !jl_is_nil(value);
-        case "left-handed";           c.left_handed          = !jl_is_nil(value);
-        case "middle-emulation";      c.middle_emulation     = !jl_is_nil(value);
-        case "accel-speed";           c.accel_speed          = number(jl, value, -1, 1);
-        case "tap-button-map";  c.tap_button_map = xx choice(jl, value, TAP_BUTTON_MAPS);
-        case "scroll-method";   c.scroll_method  = xx choice(jl, value, SCROLL_METHODS);
-        case "click-method";    c.click_method   = xx choice(jl, value, CLICK_METHODS);
-        case "send-events";     c.send_events    = xx choice(jl, value, SEND_EVENTS);
-        case "accel-profile";   c.accel_profile  = xx choice(jl, value, ACCEL_PROFILES);
         case;
-            jl_fail(jl, "unknown setting '%'", name);
+            // The pointer names, for every device: (input "" ...) says the same.
+            if set_pointer_setting(jl, *c.touchpad, name, value)  set_pointer_setting(jl, *c.mouse, name, value);
+            else  jl_fail(jl, "unknown setting '%'", name);
+    }
+}
+
+// False if `name` is not a pointer setting.
+set_pointer_setting :: (jl: *Jl, p: *Pointer_Settings, name: string, value: *Jl_Object) -> bool {
+    if name == {
+        case "tap-to-click";          p.tap_to_click         = !jl_is_nil(value);
+        case "tap-and-drag";          p.tap_and_drag         = !jl_is_nil(value);
+        case "drag-lock";             p.drag_lock            = !jl_is_nil(value);
+        case "natural-scroll";        p.natural_scroll       = !jl_is_nil(value);
+        case "disable-while-typing";  p.disable_while_typing = !jl_is_nil(value);
+        case "left-handed";           p.left_handed          = !jl_is_nil(value);
+        case "middle-emulation";      p.middle_emulation     = !jl_is_nil(value);
+        case "accel-speed";           p.accel_speed          = number(jl, value, -1, 1);
+        case "tap-button-map";        p.tap_button_map       = xx choice(jl, value, TAP_BUTTON_MAPS);
+        case "scroll-method";         p.scroll_method        = xx choice(jl, value, SCROLL_METHODS);
+        case "click-method";          p.click_method         = xx choice(jl, value, CLICK_METHODS);
+        case "send-events";           p.send_events          = xx choice(jl, value, SEND_EVENTS);
+        case "accel-profile";         p.accel_profile        = xx choice(jl, value, ACCEL_PROFILES);
+        case;                         return false;
+    }
+    return true;
+}
+
+// (input "touchpad" 'natural-scroll t 'accel-speed 0.1), after sway's input blocks.
+// The target is "touchpad", "mouse", "keyboard", or "" for every device.
+native_input :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    target := jl_to_string(jl, jl_next_arg(jl, *args));
+    if !jl.failed && target != "" && target != "touchpad" && target != "mouse" && target != "keyboard" {
+        jl_fail(jl, "input is \"touchpad\", \"mouse\", \"keyboard\" or \"\", not '%'", target);
+    }
+
+    while !jl_is_nil(args) && !jl.failed {
+        name  := jl_to_string(jl, jl_next_arg(jl, *args));
+        value := jl_next_arg(jl, *args);
+        if jl.failed  break;
+
+        if begins_with(name, "xkb-") || begins_with(name, "repeat-") {
+            if target == "" || target == "keyboard"  set_setting(jl, c, name, value);
+            else  jl_fail(jl, "'% is a keyboard setting", name);
+            continue;
+        }
+        if target == "keyboard" {
+            jl_fail(jl, "a keyboard has no '%", name);
+            continue;
+        }
+
+        // Tried on a spare first, so that a wrong name is reported for any target.
+        spare: Pointer_Settings;
+        if !set_pointer_setting(jl, *spare, name, value) {
+            jl_fail(jl, "unknown input setting '%'", name);
+            continue;
+        }
+        if target != "mouse"     set_pointer_setting(jl, *c.touchpad, name, value);
+        if target != "touchpad"  set_pointer_setting(jl, *c.mouse,    name, value);
+    }
+    return jl_nil(jl);
+}
+
+// `input` over the socket: applied at once, or not at all.
+native_input_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    old     := config;
+    changed := config;
+    loader  := Loader.{config = *changed};
+    native_input(jl, args, *loader);
+    config.strings = changed.strings;  // May have moved, and owns the new copies either way.
+    if !jl.failed {
+        config = changed;
+        apply_config(*old);
     }
     return jl_nil(jl);
 }
@@ -303,6 +372,21 @@ native_bind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
+// (bind-locked "XF86AudioMute" 'spawn "..."): also works on the lock screen. Only for
+// spawn, so that nobody can move windows about behind the lock.
+native_bind_locked :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    mods, key := combo(jl, jl_next_arg(jl, *args));
+    action, argument := parse_action(jl, c, *args, false);
+    sym := key_symbol(jl, key);
+    if !jl.failed && action != spawn_action  jl_fail(jl, "bind-locked only takes 'spawn");
+    if jl.failed  return jl_nil(jl);
+
+    remove_key(c, mods, sym);
+    array_add(*c.locked_keys, .{mods, sym, action, argument});
+    return jl_nil(jl);
+}
+
 native_unbind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     mods, key := combo(jl, jl_next_arg(jl, *args));
@@ -315,6 +399,7 @@ native_unbind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 native_unbind_all :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     c.keys.count    = 0;
+    c.locked_keys.count = 0;
     c.buttons.count = 0;
     c.axes.count    = 0;
     c.gestures.count = 0;
@@ -400,8 +485,9 @@ native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         if key == {
             case "app-id";    rule.app_id   = keep(c, jl_to_string(jl, value));
             case "title";     rule.title    = keep(c, jl_to_string(jl, value));
-            case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, TAG_COUNT) - 1);
+            case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
             case "floating";  rule.floating = !jl_is_nil(value);
+            case "sticky";    rule.sticky   = !jl_is_nil(value);
             case "output";    rule.output   = xx number(jl, value, 0, 63);
             case;             jl_fail(jl, "unknown rule key '%'", key);
         }
@@ -530,9 +616,9 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
             argument.i = choice(jl, value, LAYOUTS);
         case .VIEW_TAG; #through;
         case .TAG;
-            if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, TAG_COUNT) - 1);
-            else if jl_to_string(jl, value) == "all"  argument.i = (1 << TAG_COUNT) - 1;
-            else  jl_fail(jl, "a tag is 1 to % or \"all\"", TAG_COUNT);
+            if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, MAX_TAGS) - 1);
+            else if jl_to_string(jl, value) == "all"  argument.i = (1 << MAX_TAGS) - 1;
+            else  jl_fail(jl, "a tag is 1 to % or \"all\"", MAX_TAGS);
         case .DIRECTION;
             argument.i = choice(jl, value, DIRECTIONS);
     }
@@ -575,7 +661,8 @@ key_symbol :: (jl: *Jl, name: string) -> xkb_keysym_t {
 }
 
 remove_key :: (c: *Config, mods: u32, sym: xkb_keysym_t) {
-    for c.keys  if it.sym == sym && it.mods == mods  remove it;
+    for c.keys         if it.sym == sym && it.mods == mods  remove it;
+    for c.locked_keys  if it.sym == sym && it.mods == mods  remove it;
 }
 
 // JL's strings die with the interpreter.

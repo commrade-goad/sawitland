@@ -25,10 +25,9 @@ SETTINGS := string.[
     "mod", "number-keys", "border-width", "gap", "master-factor", "master-count", "snap",
     "sloppy-focus", "allow-tearing", "root-color", "border-normal", "border-focused",
     "border-urgent", "fullscreen-color", "locked-color", "xkb-rules", "xkb-model", "xkb-layout",
-    "xkb-variant", "xkb-options", "repeat-rate", "repeat-delay", "cursor-size", "tap-to-click",
-    "tap-and-drag", "drag-lock", "tap-button-map", "natural-scroll", "disable-while-typing",
-    "left-handed", "middle-emulation", "scroll-method", "click-method", "send-events",
-    "accel-profile", "accel-speed", "tablet-output", "touch-output",
+    "xkb-variant", "xkb-options", "repeat-rate", "repeat-delay", "cursor-size", "tablet-output", "touch-output", "tag-count", "cursor-theme",
+    "focus-on-activation",
+    "touchpad", "mouse",
 ];
 
 // (get 'gap), or (get) for all of them. Colors are 0xRRGGBBAA numbers, as `set` takes them.
@@ -46,6 +45,24 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 }
 
 // Null for a name that is not a setting.
+pointer_settings :: (jl: *Jl, s: *Pointer_Settings) -> *Jl_Object {
+    p := plist(jl);
+    put(*p, "tap-to-click",         s.tap_to_click);
+    put(*p, "tap-and-drag",         s.tap_and_drag);
+    put(*p, "drag-lock",            s.drag_lock);
+    put(*p, "tap-button-map",       jl_string(jl, name_of(TAP_BUTTON_MAPS, xx s.tap_button_map)));
+    put(*p, "natural-scroll",       s.natural_scroll);
+    put(*p, "disable-while-typing", s.disable_while_typing);
+    put(*p, "left-handed",          s.left_handed);
+    put(*p, "middle-emulation",     s.middle_emulation);
+    put(*p, "scroll-method",        jl_string(jl, name_of(SCROLL_METHODS, xx s.scroll_method)));
+    put(*p, "click-method",         jl_string(jl, name_of(CLICK_METHODS, xx s.click_method)));
+    put(*p, "send-events",          jl_string(jl, name_of(SEND_EVENTS, xx s.send_events)));
+    put(*p, "accel-profile",        jl_string(jl, name_of(ACCEL_PROFILES, xx s.accel_profile)));
+    put(*p, "accel-speed",          real(jl, s.accel_speed));
+    return finish(*p);
+}
+
 setting :: (jl: *Jl, name: string) -> *Jl_Object {
     if name == {
         case "mod";            return jl_string(jl, to_lower_copy(name_of(MODIFIERS, xx config.mod),, temp));
@@ -74,21 +91,14 @@ setting :: (jl: *Jl, name: string) -> *Jl_Object {
         case "repeat-delay";  return jl_number(jl, xx config.repeat_delay);
         case "cursor-size";   return jl_number(jl, xx config.cursor_size);
 
-        case "tap-to-click";          return jl_bool(jl, config.tap_to_click);
-        case "tap-and-drag";          return jl_bool(jl, config.tap_and_drag);
-        case "drag-lock";             return jl_bool(jl, config.drag_lock);
-        case "tap-button-map";        return jl_string(jl, name_of(TAP_BUTTON_MAPS, xx config.tap_button_map));
-        case "natural-scroll";        return jl_bool(jl, config.natural_scroll);
-        case "disable-while-typing";  return jl_bool(jl, config.disable_while_typing);
-        case "left-handed";           return jl_bool(jl, config.left_handed);
-        case "middle-emulation";      return jl_bool(jl, config.middle_emulation);
-        case "scroll-method";         return jl_string(jl, name_of(SCROLL_METHODS, xx config.scroll_method));
-        case "click-method";          return jl_string(jl, name_of(CLICK_METHODS, xx config.click_method));
-        case "send-events";           return jl_string(jl, name_of(SEND_EVENTS, xx config.send_events));
-        case "accel-profile";         return jl_string(jl, name_of(ACCEL_PROFILES, xx config.accel_profile));
-        case "accel-speed";           return real(jl, config.accel_speed);
+
+        case "touchpad";  return pointer_settings(jl, *config.touchpad);
+        case "mouse";     return pointer_settings(jl, *config.mouse);
 
         case "tablet-output";  return jl_string(jl, config.tablet_output);
+        case "tag-count";               return jl_number(jl, xx config.tag_count);
+        case "cursor-theme";            return jl_string(jl, config.cursor_theme);
+        case "focus-on-activation";     return jl_bool(jl, config.focus_on_activation);
         case "touch-output";   return jl_string(jl, config.touch_output);
     }
     return null;
@@ -431,8 +441,8 @@ describe_bind :: (jl: *Jl, mods: u32, key: string, action: (argument: Argument),
             case .DIRECTION;  value = jl_string(jl, name_of(DIRECTIONS, argument.i));
             case .VIEW_TAG; #through;
             case .TAG;
-                if argument.i == (1 << TAG_COUNT) - 1  value = jl_string(jl, "all");
-                else for 0..TAG_COUNT - 1  if argument.i == 1 << it  value = jl_number(jl, xx (it + 1));
+                if argument.i == (1 << MAX_TAGS) - 1  value = jl_string(jl, "all");
+                else for 0..MAX_TAGS - 1  if argument.i == 1 << it  value = jl_number(jl, xx (it + 1));
         }
         break;
     }
@@ -447,6 +457,12 @@ describe_bind :: (jl: *Jl, mods: u32, key: string, action: (argument: Argument),
 native_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     result := jl_nil(jl);
     for < config.keys {
+        buffer: [64] u8;
+        length := xkb_keysym_get_name(it.sym, buffer.data, buffer.count);
+        name := ifx length > 0 then to_string(buffer.data) else "";
+        result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
+    }
+    for < config.locked_keys {
         buffer: [64] u8;
         length := xkb_keysym_get_name(it.sym, buffer.data, buffer.count);
         name := ifx length > 0 then to_string(buffer.data) else "";
@@ -490,6 +506,7 @@ native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         put(*p, "title",    optional(jl, it.title));
         put(*p, "tags",     tag_list(jl, it.tags));
         put(*p, "floating", it.floating);
+        put(*p, "sticky",   it.sticky);
         index := jl_nil(jl);
         if it.output >= 0  index = jl_number(jl, xx it.output);
         put(*p, "output", index);
@@ -603,7 +620,7 @@ real :: (jl: *Jl, value: float64) -> *Jl_Object {
 // (1 3) for the tags in a bit mask.
 tag_list :: (jl: *Jl, mask: u32) -> *Jl_Object {
     result := jl_nil(jl);
-    for < 0..TAG_COUNT - 1  if mask & (1 << cast(u32) it)  result = jl_cons(jl, jl_number(jl, xx (it + 1)), result);
+    for < 0..MAX_TAGS - 1  if mask & (1 << cast(u32) it)  result = jl_cons(jl, jl_number(jl, xx (it + 1)), result);
     return result;
 }
 
