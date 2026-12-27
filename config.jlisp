@@ -141,6 +141,9 @@
 ;; Keep a window on every tag
 ; (bind "Mod+Shift+w" 'toggle-sticky)
 
+// Global scroll bindings: always swallowed before clients or bars see them.
+// Avoid binding without a modifier (or with Ctrl/Shift, which apps use for zoom/horizontal scroll);
+// stick to Mod/Super (or Alt if your apps don't bind it).
 ;; Scroll wheel: "Up" "Down" "Left" "Right". A touchpad swipe runs it many times.
 ; (scroll "Mod+Up"   'focus-next -1)
 ; (scroll "Mod+Down" 'focus-next 1)
