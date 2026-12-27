@@ -486,7 +486,7 @@ native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1 'inhibit-idle "fullscreen")
+// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1 'inhibit-idle "fullscreen" 'border-width 0)
 native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     rule: Rule;
@@ -500,6 +500,7 @@ native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
             case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
             case "floating";  rule.floating = !jl_is_nil(value);
             case "sticky";    rule.sticky   = !jl_is_nil(value);
+            case "border-width";  rule.border_width = xx number(jl, value, 0, 100);
             case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
             case "output";    rule.output   = xx number(jl, value, 0, 63);
             case;             jl_fail(jl, "unknown rule key '%'", key);

@@ -75,7 +75,7 @@ on_dissociate :: (view: *View, _: *void) {
 // There are no configure serials here: the redraw is done once the size matches.
 on_x11_commit :: (view: *View, _: *void) {
     if !view.mapped || view.unmanaged  return;
-    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    border := view_border(view);
     current := view.x11.surface.current;
     ready := current.width == view.rect.width - 2*border && current.height == view.rect.height - 2*border;
     transaction_commit(view, view.resize_serial && ready);
@@ -90,7 +90,7 @@ on_x11_configure :: (view: *View, data: *void) {
     if view.fullscreen {
         view_set_rect(view, view.output.area);
     } else if is_floating(view) && server.grab.view != view {
-        border := config.border_width;
+        border := border_width_of(view);
         view.floating_rect = .{event.x - border, event.y - border,
                                event.width + 2*border, event.height + 2*border};
         view_set_rect(view, view.floating_rect);

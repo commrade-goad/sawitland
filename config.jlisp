@@ -166,6 +166,7 @@
 ;; Window rules. app-id and title match substrings; every matching rule applies.
 ;; Keys: 'app-id 'title 'tag 'floating 'sticky 'output (0 is the first monitor)
 ;;   'inhibit-idle "open" "visible" "focus" "fullscreen" or "none"
+;;   'border-width in pixels, instead of the setting; dialogs get this one too
 (rule 'app-id "Gimp" 'floating t)
 ; (rule 'app-id "firefox" 'tag 9)
 ; (rule 'title "Picture-in-Picture" 'floating t)

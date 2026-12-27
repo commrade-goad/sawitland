@@ -489,6 +489,7 @@ describe_view :: (jl: *Jl, view: *View) -> *Jl_Object {
     put(*p, "floating",      view.floating);
     put(*p, "fullscreen",    view.fullscreen);
     put(*p, "inhibit-idle",  optional(jl, name_of(INHIBIT_IDLE, xx view.inhibit_idle)));
+    put(*p, "border-width",  cast(int) border_width_of(view));
     put(*p, "urgent",        view.urgent);
     put(*p, "wants-tearing", hint == xx wp_tearing_control_v1_presentation_hint.ASYNC);
     put_rect(*p, view.rect);
@@ -727,6 +728,9 @@ native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         if it.output >= 0  index = jl_number(jl, xx it.output);
         put(*p, "output", index);
         put(*p, "inhibit-idle", optional(jl, name_of(INHIBIT_IDLE, xx it.inhibit_idle)));
+        border := jl_nil(jl);
+        if it.border_width >= 0  border = jl_number(jl, xx it.border_width);
+        put(*p, "border-width", border);
         result = jl_cons(jl, finish(*p), result);
     }
     return list_of(jl, result);

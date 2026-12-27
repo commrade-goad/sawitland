@@ -64,7 +64,7 @@ unconstrain_popup :: (wlr: *wlr_xdg_popup, tree: *wlr_scene_tree) {
         view := cast(*View) owner;
         if !view.output  return;
         area = view.output.usable;
-        border: s32 = ifx view.fullscreen then 0 else config.border_width;
+        border := view_border(view);
         if view.fullscreen  area = view.output.area;
         geometry := view.toplevel.base.geometry;
         x = view.rect.x + border - geometry.x;

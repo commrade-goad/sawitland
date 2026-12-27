@@ -6,6 +6,7 @@ Rule :: struct {
     sticky:   bool;      // Shown on every tag of its output.
     output:   int = -1;  // Index into server.outputs.
     inhibit_idle: Inhibit_Idle;
+    border_width: s32 = -1;  // -1 takes the setting.
 }
 
 // sway's inhibit_idle. UNSET leaves what an earlier rule said.
@@ -38,6 +39,7 @@ View :: struct {
     urgent:  bool;
     sticky:  bool;
     inhibit_idle: Inhibit_Idle;  // From the rules; the client's own inhibitors are apart.
+    border_width: s32 = -1;      // From the rules, -1 takes the setting.
     foreign: *wlr_ext_foreign_toplevel_handle_v1;
     taskbar: *Taskbar_Handle;
 
@@ -124,8 +126,8 @@ on_view_commit :: (view: *View, _: *void) {
     if is_floating(view) && !view.fullscreen && !view.late_serial && server.grab.view != view {
         // Floating clients choose their own size.
         geometry := view.toplevel.base.geometry;
-        view.rect.width  = geometry.width  + 2 * config.border_width;
-        view.rect.height = geometry.height + 2 * config.border_width;
+        view.rect.width  = geometry.width  + 2 * border_width_of(view);
+        view.rect.height = geometry.height + 2 * border_width_of(view);
         view.floating_rect.width  = view.rect.width;
         view.floating_rect.height = view.rect.height;
     }
@@ -151,10 +153,11 @@ on_view_map :: (view: *View, _: *void) {
     }
     view.floating = wants_floating(view);
     if !parent  apply_rules(view);
+    apply_border_rules(view);
 
     geometry := view_geometry(view);
-    width    := geometry.width  + 2 * config.border_width;
-    height   := geometry.height + 2 * config.border_width;
+    width    := geometry.width  + 2 * border_width_of(view);
+    height   := geometry.height + 2 * border_width_of(view);
     area: Rect;
     if view.output  area = view.output.usable;
     view.floating_rect = .{area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height};
@@ -179,6 +182,24 @@ on_view_map :: (view: *View, _: *void) {
     // A rule may have sent it to a tag that is not on screen.
     if view_visible(view, view.output)  focus_view(view);
     arrange(view.output);
+}
+
+// Unlike the other rules these reach dialogs too, which is where an unwanted border shows.
+apply_border_rules :: (view: *View) {
+    view.border_width = -1;
+    for config.rules {
+        if it.border_width >= 0 && rule_matches(it, view)  view.border_width = it.border_width;
+    }
+}
+
+// What the window has outside fullscreen.
+border_width_of :: (view: *View) -> s32 {
+    return ifx view.border_width >= 0 then view.border_width else config.border_width;
+}
+
+// What is around it now.
+view_border :: (view: *View) -> s32 {
+    return ifx view.fullscreen then 0 else border_width_of(view);
 }
 
 apply_rules :: (view: *View) {
@@ -333,8 +354,8 @@ set_bounds :: (view: *View, output: *Output) {
     if view.x11  return;
     if wl_resource_get_version(view.toplevel.resource) < BOUNDS_SINCE_VERSION  return;
 
-    width  := max(output.usable.width  - 2*config.border_width, 0);
-    height := max(output.usable.height - 2*config.border_width, 0);
+    width  := max(output.usable.width  - 2*border_width_of(view), 0);
+    height := max(output.usable.height - 2*border_width_of(view), 0);
     bounds := view.toplevel.scheduled.bounds;
     if bounds.width != width || bounds.height != height {
         wlr_xdg_toplevel_set_bounds(view.toplevel, width, height);
@@ -344,7 +365,7 @@ set_bounds :: (view: *View, output: *Output) {
 // Respects the client's size hints and keeps the window reachable inside `area`.
 apply_bounds :: (view: *View, rect: Rect, area: Rect) -> Rect {
     r := rect;
-    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    border := view_border(view);
     // wlroots asserts on a negative size, and 0 would let the client pick its own.
     r.width  = max(r.width,  1 + 2*border);
     r.height = max(r.height, 1 + 2*border);
@@ -380,7 +401,7 @@ view_set_rect :: (view: *View, rect: Rect) {
     }
     view.rect = apply_bounds(view, rect, area);
 
-    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    border := view_border(view);
     width  := view.rect.width  - 2*border;
     height := view.rect.height - 2*border;
     serial, changed := view_configure(view, width, height, border);
@@ -418,7 +439,7 @@ view_apply :: (view: *View) {
     view.current = view.rect;
     drop_snapshot(view);
 
-    border: s32 = ifx view.fullscreen then 0 else config.border_width;
+    border := view_border(view);
     r := view.rect;
 
     wlr_scene_node_set_position(*view.tree.node, r.x, r.y);

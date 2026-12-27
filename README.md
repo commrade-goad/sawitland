@@ -36,6 +36,8 @@ with a mistake in it the old settings stay and the error is logged.
 - `(bind "Mod+x" 'action arg)`, `(mouse "Mod+Left" 'move)`, `(scroll "Mod+Up" ...)`,
   `(unbind "Mod+x")`, `(unbind-all)`, and `(bind-locked ...)` for spawns and `dpms` that work on the lock screen
 - `(rule 'app-id "x" 'title "y" 'tag 2 'floating t 'output 1)`, applies to new windows
+- `(rule 'app-id "chromium" 'border-width 0)` gives matching windows their own border width,
+  dialogs included. Of several matching rules the last wins
 - `(rule 'app-id "mpv" 'inhibit-idle "visible")` keeps the idle timer from running: `"open"` while
   the window exists, `"visible"` while it is on screen, `"focus"` while focused, `"fullscreen"`
   while fullscreen and on screen. Of several matching rules the last wins, and `"none"` turns it
