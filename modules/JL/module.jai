@@ -435,12 +435,12 @@ Macro_Cache_Entry :: struct {
 
 Jl_Prim :: enum u8 {
     LET; SET; IF; FN; MAC; WHILE; QUOTE; QUASIQUOTE; AND; OR; DO; CONS; CAR; CDR; SETCAR; SETCDR;
-    LIST; NOT; IS; ATOM; GENSYM; PRINT; LT; LTE; GT; GTE; ADD; SUB; MUL; DIV; MOD; CONCAT;
+    LIST; NOT; IS; ATOM; GENSYM; PRINT; LT; LTE; GT; GTE; ADD; SUB; MUL; DIV; MOD; CONCAT; PRINTF; SPRINTF;
 }
 
 PRIM_NAMES :: string.[
     "let", "=", "if", "fn", "mac", "while", "quote", "quasiquote", "and", "or", "do", "cons", "car", "cdr", "setcar", "setcdr",
-    "list", "not", "is", "atom", "gensym", "print", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "concat",
+    "list", "not", "is", "atom", "gensym", "print", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "concat", "printf", "sprintf",
 ];
 
 close_paren: Jl_Object;  // What read returns for ")".
@@ -1215,6 +1215,7 @@ call_prim :: (jl: *Jl, prim: Jl_Prim, args: *Jl_Object, env: *Jl_Object, new_env
     if prim >= .LT && prim <= .GTE   return compare(jl, prim, args, env);
     if prim >= .ADD && prim <= .MOD  return arithmetic(jl, prim, args, env);
     if prim == .PRINT || prim == .CONCAT  return join_text(jl, prim, args, env);
+    if prim == .PRINTF || prim == .SPRINTF  return format_text(jl, prim, args, env);
     if prim <= .DO  return control(jl, prim, args, env, new_env);
     return data_primitive(jl, prim, args, env);
 }
@@ -1392,6 +1393,62 @@ join_text :: (jl: *Jl, prim: Jl_Prim, args: *Jl_Object, env: *Jl_Object) -> *Jl_
     defer free(text,, jl.allocator);
     charge_bytes(jl, text.count);
     if prim == .CONCAT  return jl_string(jl, text);
+    jl.output(text);
+    return jl_nil(jl);
+}
+
+// As Jai's print: "%" takes the next argument, "%2" the second one and goes on from there.
+// "%%" is a percent sign: Jai writes that "\%", which only its compiler can tell apart.
+format_text :: (jl: *Jl, prim: Jl_Prim, args: *Jl_Object, env: *Jl_Object) -> *Jl_Object {
+    values := eval_list(jl, args, env);
+    push(jl, values);
+    rest   := values;
+    format := jl_to_string(jl, jl_next_arg(jl, *rest));
+    if jl.failed  return jl_nil(jl);
+
+    builder: String_Builder;
+    builder.allocator = jl.allocator;
+    defer free_buffers(*builder);
+
+    next, at: int;
+    while at < format.count && !jl.failed {
+        end := at;
+        while end < format.count && format[end] != #char "%"  end += 1;
+        append(*builder, slice(format, at, end - at));
+        at = end + 1;
+        if end < format.count {
+            if at < format.count && format[at] == #char "%" {
+                append(*builder, "%");
+                at += 1;
+            } else {
+                if at < format.count && is_digit(format[at]) {
+                    number := 0;
+                    while at < format.count && is_digit(format[at]) {
+                        number = min(number * 10 + (format[at] - #char "0"), 1_000_000);
+                        at += 1;
+                    }
+                    next = number - 1;
+                }
+                value := rest;
+                for 1..next  if value.type == .PAIR  value = value.pair.cdr;
+                if next < 0 || value.type != .PAIR {
+                    jl_fail(jl, "no argument % for the format \"%\"", next + 1, format);
+                    break;
+                }
+                jl_write(*builder, value.pair.car, limit = jl.max_string);
+                next += 1;
+                charge_bytes(jl, builder_string_length(*builder));
+                within_limits(jl);
+            }
+        }
+        if jl.max_string && builder_string_length(*builder) > jl.max_string  fail_long_string(jl);
+    }
+    if jl.failed  return jl_nil(jl);
+
+    text := builder_to_string(*builder, allocator = jl.allocator);
+    defer free(text,, jl.allocator);
+    charge_bytes(jl, text.count);
+    if prim == .SPRINTF  return jl_string(jl, text);
     jl.output(text);
     return jl_nil(jl);
 }

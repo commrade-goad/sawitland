@@ -89,6 +89,10 @@ main :: () {
         check(*jl, "(>= 1 2)", "nil");
         check(*jl, "(is \"abcdefghijklmnop\" \"abcdefghijklmnop\")", "t");
         check(*jl, "(concat \"a\" 1 'b)", "\"a1b\"");
+        check(*jl, "(sprintf \"%-% 100%%\" 1 'b)", "\"1-b 100%\"");
+        check(*jl, "(sprintf \"%2 %1 %\" \"a\" \"b\")", "\"b a b\"");
+        check(*jl, "(sprintf \"none\")", "\"none\"");
+        check(*jl, "(sprintf \"% %\" 1)", "ERR line 1: no argument 2 for the format \"% %\"");
         check(*jl, "(= add (fn (a b) (+ a b))) (add 2 3)", "5");
         check(*jl, "(= rest (fn (a . r) r)) (rest 1 2 3)", "(2 3)");
         check(*jl, "(= all (fn args args)) (all 1 2)", "(1 2)");
@@ -168,12 +172,12 @@ main :: () {
             return jl_pointer(jl, null, type_info(Entity), test_finalizer);
         });
         jl_run(*jl, "(make-tracked)");
-        jl_run(*jl, tprint("(= i 0) (while (< i %) (cons i i) (= i (+ i 1)))", jl.block_size + 200));
+        jl_run(*jl, tprint("(= i 0) (while (< i %) (cons i i) (= i (+ i 1)))", jl.blocks.count * jl.block_size + 200));
         check_true(finalizer_calls == 1, "unprotected pointer finalizer ran during GC sweep");
 
         prot := jl_pointer(*jl, null, type_info(Entity), test_finalizer);
         jl_protect(*jl, prot);
-        jl_run(*jl, tprint("(= i 0) (while (< i %) (cons i i) (= i (+ i 1)))", jl.block_size + 200));
+        jl_run(*jl, tprint("(= i 0) (while (< i %) (cons i i) (= i (+ i 1)))", jl.blocks.count * jl.block_size + 200));
         check_true(finalizer_calls == 1, "protected pointer survived GC sweep");
 
         keep_save := jl_save(*jl);

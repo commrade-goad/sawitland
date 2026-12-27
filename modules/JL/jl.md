@@ -136,6 +136,8 @@ A `(fn ...)` captures the exact `next_env` linked list that was active when the 
 
 * `(concat e1 e2 ...)` — Formats arguments (unquoted) and returns a new string. Respects `max_string`, `max_strings`, and charges `count / 1024` steps.
 * `(print e1 e2 ...)` — Formats arguments separated by spaces with a trailing newline to `jl.output` (stderr by default). Respects `max_string` and charges `count / 1024` steps. Returns `nil`.
+* `(sprintf format e1 ...)` — Returns `format` with each `%` replaced by the next argument, unquoted. `%2` takes the second argument and continues from there, so one can be used twice; `%%` is a percent sign. Too few arguments is an error. Same limits as `concat`.
+* `(printf format e1 ...)` — The same, written to `jl.output`. No newline is added.
 * `(gensym [prefix])` — Returns a new **uninterned** symbol (`#:<prefix>_<n>`, default prefix `"g"`). It is never added to `jl.symbols`, so it cannot collide with any user symbol.
 
 ## 7. Macros, Caching & Hygiene
