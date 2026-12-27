@@ -141,6 +141,31 @@ view_step :: (argument: Argument) {
     view_tags(step);
 }
 
+// view_step over the tags that have windows, as sway's "workspace next" skips empty ones.
+view_occupied :: (argument: Argument) {
+    output := server.selected_output;
+    if !output  return;
+    current := 0;
+    for < 0..MAX_TAGS - 1  if output.tags & (1 << cast(u32) it)  current = it;
+
+    occupied: u32;
+    for server.views  if it.output == output  occupied |= it.tags;
+
+    direction := ifx argument.i < 0 then -1 else 1;
+    remaining := abs(argument.i);
+    next      := current;
+    for 1..MAX_TAGS * remaining {
+        if !remaining  break;
+        next = (next + direction + MAX_TAGS) % MAX_TAGS;
+        if occupied & (cast(u32) 1 << cast(u32) next)  remaining -= 1;
+    }
+    if remaining  return;  // Nothing has a window.
+
+    step: Argument;
+    step.i = 1 << next;
+    view_tags(step);
+}
+
 view_tags :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;

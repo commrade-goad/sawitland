@@ -105,7 +105,9 @@ configure_pointer :: (device: *wlr_input_device) {
         libinput_device_config_scroll_set_method(handle, settings.scroll_method);
     }
     if libinput_device_config_click_get_methods(handle) != xx libinput_config_click_method.NONE {
-        libinput_device_config_click_set_method(handle, settings.click_method);
+        method := settings.click_method;
+        if method == CLICK_DEFAULT  method = libinput_device_config_click_get_default_method(handle);
+        libinput_device_config_click_set_method(handle, method);
     }
     if libinput_device_config_send_events_get_modes(handle) {
         libinput_device_config_send_events_set_mode(handle, xx settings.send_events);

@@ -14,6 +14,9 @@ Exec :: struct {
     once:    bool;  // Not again on a reload.
 }
 
+// Not libinput's: leaves it to the device, which for some touchpads is clickfinger.
+CLICK_DEFAULT :: cast(libinput_config_click_method) 0x7fff_ffff;
+
 // What libinput is told, once for touchpads and once for everything else that points.
 // A device ignores what it cannot do. See (input ...) in config_lisp.jai.
 Pointer_Settings :: struct {
@@ -26,7 +29,7 @@ Pointer_Settings :: struct {
     left_handed          := false;
     middle_emulation     := false;  // Left and right together click middle.
     scroll_method        := libinput_config_scroll_method._2FG;
-    click_method         := libinput_config_click_method.BUTTON_AREAS;
+    click_method         := CLICK_DEFAULT;
     send_events          := libinput_config_send_events_mode.ENABLED;
     accel_profile        := libinput_config_accel_profile.ADAPTIVE;
     accel_speed: float64 = 0;

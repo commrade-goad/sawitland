@@ -62,7 +62,7 @@
   'left-handed          nil
   'middle-emulation     nil             ; left and right together
   'scroll-method        "2fg"           ; "none" "2fg" "edge" "button"
-  'click-method         "button-areas"  ; "none" "button-areas" "clickfinger"
+  'click-method         "default"       ; "default" "none" "button-areas" "clickfinger"
   'send-events          "enabled"       ; "enabled" "disabled" "disabled-on-external-mouse"
   'accel-profile        "adaptive"      ; "adaptive" "flat"
   'accel-speed          0)              ; -1 to 1
@@ -159,6 +159,7 @@
 
 ; (gesture "3+Left"  'view-step 1)
 ; (gesture "3+Right" 'view-step -1)
+; 'view-occupied is view-step over the tags that have windows, like sway's workspace next.
 ; (gesture "3+Up"    'toggle-fullscreen)
 ; (gesture "4+In"    'close)
 

@@ -23,7 +23,8 @@ SCROLL_METHODS := Named.[.{"none", cast(int) libinput_config_scroll_method.NO_SC
     .{"2fg", cast(int) libinput_config_scroll_method._2FG}, .{"edge", cast(int) libinput_config_scroll_method.EDGE},
     .{"button", cast(int) libinput_config_scroll_method.ON_BUTTON_DOWN}];
 
-CLICK_METHODS := Named.[.{"none", cast(int) libinput_config_click_method.NONE},
+CLICK_METHODS := Named.[.{"default", cast(int) CLICK_DEFAULT},
+    .{"none", cast(int) libinput_config_click_method.NONE},
     .{"button-areas", cast(int) libinput_config_click_method.BUTTON_AREAS},
     .{"clickfinger", cast(int) libinput_config_click_method.CLICKFINGER}];
 
@@ -96,6 +97,7 @@ ACTIONS := Action_Info.[
     .{"focus-output",      focus_output,       .DIRECTION, false},
     .{"move-to-output",    move_to_output,     .DIRECTION, false},
     .{"view-step",         view_step,          .STEP,      false},
+    .{"view-occupied",     view_occupied,      .STEP,      false},
     .{"move",              move_window,        .NONE,      true},
     .{"resize",            resize_window,      .NONE,      true},
 ];

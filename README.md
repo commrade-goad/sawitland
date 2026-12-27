@@ -49,7 +49,7 @@ with a mistake in it the old settings stay and the error is logged.
   file with a mistake runs nothing. What they start is not killed when sawitland quits.
 
 Actions: spawn quit close focus-next move-in-stack zoom mfact nmaster layout
-toggle-floating toggle-fullscreen toggle-sticky view tag toggle-view toggle-tag focus-output
+toggle-floating toggle-fullscreen toggle-sticky view view-step view-occupied tag toggle-view toggle-tag focus-output
 move-to-output, dpms, and for the mouse move resize.
 
 `(dpms "off")`, `"on"` or `"toggle"` powers all monitors, `(dpms "off" "HDMI-A-1")` one of them.
@@ -154,7 +154,7 @@ Touchpads and mice are changed with `(input target 'name value ...)`, where the 
 | `disable-while-typing` | `t` `nil` | `t` |
 | `left-handed` `middle-emulation` | `t` `nil` | `nil` |
 | `scroll-method` | `"none"` `"2fg"` `"edge"` `"button"` | `"2fg"` |
-| `click-method` | `"none"` `"button-areas"` `"clickfinger"` | `"button-areas"` |
+| `click-method` | `"default"` `"none"` `"button-areas"` `"clickfinger"` | `"default"`, the touchpad's own |
 | `send-events` | `"enabled"` `"disabled"` `"disabled-on-external-mouse"` | `"enabled"` |
 | `accel-profile` | `"adaptive"` `"flat"` | `"adaptive"` |
 | `accel-speed` | -1 to 1 | 0 |
