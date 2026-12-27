@@ -58,6 +58,7 @@ reload :: () {
     apply_config(*old);
     destroy_config(*old);
     log("Reloaded %.", config_path);
+    ipc_notify(.RELOAD);
     run_execs();
 }
 

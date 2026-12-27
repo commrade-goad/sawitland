@@ -20,6 +20,7 @@ last_status: string;
 on_status_idle :: (_: *void) #c_call {
     push_context callback_context {
         server.status_idle = null;
+        ipc_notify(.STATUS);
         taskbar_sync();
         write_status();
     }

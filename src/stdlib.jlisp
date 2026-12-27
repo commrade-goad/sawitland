@@ -1,0 +1,30 @@
+(= field (fn (plist key)
+  (while (and plist (not (is (car plist) key)))
+    (= plist (cdr (cdr plist))))
+  (car (cdr plist))))
+
+(= has (fn (x items)
+  (while (and items (not (is (car items) x)))
+    (= items (cdr items)))
+  items))
+
+(= count (fn (items)
+  (let n 0)
+  (while items
+    (= n (+ n 1))
+    (= items (cdr items)))
+  n))
+
+(= each (fn (items f)
+  (while items
+    (f (car items))
+    (= items (cdr items)))))
+
+(= join (fn (items sep)
+  (let out "")
+  (let first 1)
+  (while items
+    (if first (= first nil) (= out (concat out sep)))
+    (= out (concat out (car items)))
+    (= items (cdr items)))
+  out))

@@ -8,6 +8,11 @@ IPC_MAX_CLIENTS :: 16;
 IPC_MAX_STEPS   :: 200_000;  // Runs on the compositor's thread, so a loop must end soon.
 IPC_MAX_REPLY   :: 1 << 20;
 
+Ipc_Event :: enum_flags u32 {
+    STATUS;  // Tags, focus, layout, output changes.
+    RELOAD;  // Config reloaded.
+}
+
 ipc_init :: (display_name: string) {
     runtime := environment("XDG_RUNTIME_DIR");
     path := tprint("%/sawitland-%.sock", runtime, display_name);
@@ -46,12 +51,20 @@ ipc_init :: (display_name: string) {
 ipc_finish :: () {
     if listen_fd < 0  return;
     while clients.count  close_client(clients[0]);
+    while subscribers.count  close_subscriber(subscribers[0]);
+    array_reset(*subscribers);
     wl_event_source_remove(listen_source);
     Posix.close(listen_fd);
     listen_fd = -1;
     unlink(temp_c_string(socket_path));
     free(socket_path);
     jl_deinit(*interpreter);
+}
+
+ipc_notify :: (events: Ipc_Event) {
+    if listen_fd < 0 || !subscribers.count  return;
+    if events & .STATUS  broadcast(.STATUS, "status\n");
+    if events & .RELOAD  broadcast(.RELOAD, "reload\n");
 }
 
 #scope_file
@@ -68,17 +81,19 @@ listen_fd: s32 = -1;
 listen_source: *wl_event_source;
 socket_path: string;
 clients: [..] *Client;
+subscribers: [..] *Subscriber;
+
 
 // One for all clients, so what one defines the next can use.
 interpreter: Jl;
 printed: String_Builder;
 
-PRELUDE :: #string END
-(= field (fn (plist key)
-  (while (and plist (not (is (car plist) key)))
-    (= plist (cdr (cdr plist))))
-  (car (cdr plist))))
-END
+load_prelude :: () -> string {
+    text, ok := read_entire_file(tprint("%/stdlib.jlisp", #filepath));
+    assert(ok && text.count > 0, "failed to read stdlib.jlisp");
+    return text;
+}
+PRELUDE :: #run load_prelude();
 
 interpreter_init :: () {
     jl := *interpreter;
@@ -101,6 +116,7 @@ interpreter_init :: () {
     jl_define(jl, "reload",  native_reload);
     query_define(jl);
     jl_run(jl, PRELUDE);
+    if jl.failed  log_error("IPC prelude failed: %", jl.error);
 }
 
 on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
@@ -155,6 +171,23 @@ read_request :: (client: *Client) {
         for 0..length - 1  array_add(*client.request, buffer[it]);
     }
 
+    SUB_TEXT :: "subscribe";
+    text := trim(string.{client.request.count, client.request.data});
+    if equal(text, SUB_TEXT) || begins_with(text, #run tprint("% ", SUB_TEXT)) {
+        mask, err := parse_subscribe_mask(text);
+        if err.count > 0 {
+            client.reply = copy_string(err);
+        } else if subscribers.count >= IPC_MAX_SUBSCRIBERS {
+            client.reply = copy_string("error: too many subs\n");
+        } else {
+            promote_to_subscriber(client, mask);
+            return;
+        }
+        wl_event_source_fd_update(client.source, EVENT_WRITABLE);
+        send_reply(client);
+        return;
+    }
+
     client.reply = run(.{client.request.count, client.request.data});
     if !client.reply {
         close_client(client);
@@ -186,14 +219,19 @@ run :: (source: string) -> string {
     defer jl_restore(jl, save);
 
     if ok {
-        jl_write(*printed, result, true, limit = IPC_MAX_REPLY);
+        if !(builder_string_length(*printed) > 0 && jl_is_nil(result)) {
+            jl_write(*printed, result, true, limit = IPC_MAX_REPLY);
+        }
     } else {
         append(*printed, "error: ");
         jl_write_error(*printed, jl);
     }
     reply := builder_to_string(*printed);
     defer free(reply);
-    if reply.count <= IPC_MAX_REPLY  return sprint("%\n", reply);
+    if reply.count <= IPC_MAX_REPLY {
+        if reply.count && reply[reply.count - 1] == #char "\n"  return copy_string(reply);
+        return sprint("%\n", reply);
+    }
     return sprint("%\n(reply cut)\n", slice(reply, 0, IPC_MAX_REPLY));
 }
 
@@ -221,6 +259,95 @@ native_reload :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
+parse_subscribe_mask :: (text: string) -> Ipc_Event, string {
+    parts := split(text, " ",, temp);
+    if parts.count == 1  return .STATUS | .RELOAD, "";
+
+    mask: Ipc_Event;
+    for 1..parts.count - 1 {
+        name := parts[it];
+        if !name  continue;
+        if name == {
+            case "status";  mask |= .STATUS;
+            case "reload";  mask |= .RELOAD;
+            case "all";     mask |= .STATUS | .RELOAD;
+            case;           return 0, tprint("error: unknown event '%'\n", name);
+        }
+    }
+    if !mask  return .STATUS | .RELOAD, "";
+    return mask, "";
+}
+
+promote_to_subscriber :: (client: *Client, mask: Ipc_Event) {
+    fd := client.fd;
+    wl_event_source_remove(client.source);
+    array_ordered_remove_by_value(*clients, client);
+    array_reset(*client.request);
+    free(client.reply);
+    free(client);
+
+    sub := New(Subscriber);
+    sub.fd     = fd;
+    sub.mask   = mask;
+    sub.source = wl_event_loop_add_fd(server.event_loop, fd, 0, on_subscriber, sub);
+    array_add(*subscribers, sub);
+
+    ack :: "ok\n";
+    for 0..ack.count - 1  array_add(*sub.pending, ack[it]);
+    flush_subscriber(sub);
+}
+
+close_subscriber :: (sub: *Subscriber) {
+    wl_event_source_remove(sub.source);
+    Posix.close(sub.fd);
+    array_ordered_remove_by_value(*subscribers, sub);
+    array_reset(*sub.pending);
+    free(sub);
+}
+
+on_subscriber :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
+    push_context callback_context {
+        sub := cast(*Subscriber) data;
+        if mask & (EVENT_HANGUP | EVENT_ERROR)  close_subscriber(sub);
+        else if mask & EVENT_WRITABLE           flush_subscriber(sub);
+        reset_temporary_storage();
+    }
+    return 0;
+}
+
+flush_subscriber :: (sub: *Subscriber) {
+    sent := 0;
+    while sent < sub.pending.count {
+        length := send(sub.fd, sub.pending.data + sent, cast(u64) (sub.pending.count - sent), MSG_NOSIGNAL);
+        if length < 0 {
+            error := Posix.errno();
+            if error == Posix.EAGAIN || error == Posix.EINTR  break;
+            close_subscriber(sub);
+            return;
+        }
+        sent += length;
+    }
+    if sent > 0 {
+        remaining := sub.pending.count - sent;
+        for 0..remaining - 1  sub.pending[it] = sub.pending[sent + it];
+        sub.pending.count = remaining;
+    }
+    wl_event_source_fd_update(sub.source, ifx sub.pending.count > 0 then EVENT_WRITABLE else cast(u32) 0);
+}
+
+broadcast :: (event: Ipc_Event, line: string) {
+    for < sub: subscribers {
+        if !(sub.mask & event)  continue;
+        had_pending := sub.pending.count > 0;
+        if sub.pending.count + line.count > IPC_MAX_SUB_PENDING {
+            close_subscriber(sub);
+            continue;
+        }
+        for 0..line.count - 1  array_add(*sub.pending, line[it]);
+        if !had_pending  flush_subscriber(sub);
+    }
+}
+
 AF_UNIX       :: cast(u16) 1;
 SOCK_STREAM   :: cast(s32) 1;
 SOCK_NONBLOCK :: cast(s32) 0x800;
@@ -228,6 +355,18 @@ SOCK_CLOEXEC  :: cast(s32) 0x80000;
 MSG_NOSIGNAL  :: cast(s32) 0x4000;
 EVENT_READABLE :: cast(u32) 1;
 EVENT_WRITABLE :: cast(u32) 2;
+EVENT_HANGUP :: cast(u32) 4;
+EVENT_ERROR  :: cast(u32) 8;
+
+IPC_MAX_SUBSCRIBERS :: 16;
+IPC_MAX_SUB_PENDING :: 4096;
+
+Subscriber :: struct {
+    fd:      s32;
+    source:  *wl_event_source;
+    mask:    Ipc_Event;
+    pending: [..] u8;
+}
 
 Sockaddr_Un :: struct {
     family: u16;
