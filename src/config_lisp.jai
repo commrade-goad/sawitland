@@ -9,6 +9,10 @@ Named :: struct { name: string; value: int; }
 MODIFIERS := Named.[.{"Mod", cast(int) MOD}, .{"Ctrl", cast(int) CTRL}, .{"Alt", cast(int) ALT},
     .{"Super", cast(int) SUPER}, .{"Shift", cast(int) SHIFT}];
 
+INHIBIT_IDLE := Named.[.{"none", cast(int) Inhibit_Idle.NONE}, .{"open", cast(int) Inhibit_Idle.OPEN},
+    .{"visible", cast(int) Inhibit_Idle.VISIBLE}, .{"focus", cast(int) Inhibit_Idle.FOCUS},
+    .{"fullscreen", cast(int) Inhibit_Idle.FULLSCREEN}];
+
 LAYOUTS := Named.[.{"tile", cast(int) Layout.TILE}, .{"monocle", cast(int) Layout.MONOCLE},
     .{"floating", cast(int) Layout.FLOATING}];
 
@@ -480,7 +484,7 @@ native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1)
+// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1 'inhibit-idle "fullscreen")
 native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     rule: Rule;
@@ -494,6 +498,7 @@ native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
             case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
             case "floating";  rule.floating = !jl_is_nil(value);
             case "sticky";    rule.sticky   = !jl_is_nil(value);
+            case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
             case "output";    rule.output   = xx number(jl, value, 0, 63);
             case;             jl_fail(jl, "unknown rule key '%'", key);
         }

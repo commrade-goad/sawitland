@@ -15,6 +15,7 @@ focus_view :: (view: *View) {
 
     // The border follows the focus stack, even while a launcher holds the keyboard.
     for server.views  set_border_color(it, it == view);
+    check_idle_inhibitors();  // For the rules that go by focus or by what is on top.
     print_status();
 
     if server.locked  return;

@@ -53,10 +53,35 @@ check_idle_inhibitors :: (exclude: *wlr_surface = null) {
             break;
         }
     }
+    for server.views  inhibited ||= rule_inhibits(it);
     wlr_idle_notifier_v1_set_inhibited(notifier, inhibited);
 }
 
 #scope_file
+
+rule_inhibits :: (view: *View) -> bool {
+    if view.inhibit_idle == {
+        case .OPEN;        return view.mapped;
+        case .VISIBLE;     return on_screen(view);
+        case .FOCUS;       return !server.locked && view == focused_view();
+        case .FULLSCREEN;  return view.fullscreen && on_screen(view);
+        case;              return false;
+    }
+}
+
+on_screen :: (view: *View) -> bool {
+    output := view.output;
+    if server.locked || !view.mapped || !view_visible(view, output) || !output.wlr.enabled  return false;
+
+    // Behind a fullscreen window, or in monocle behind the last used one.
+    stacked := output.layout == .MONOCLE && !is_floating(view);
+    for server.focus_stack {
+        if !view_visible(it, output)  continue;
+        if it.fullscreen  return it == view;
+        if stacked && !is_floating(it)  return it == view;
+    }
+    return true;
+}
 
 Idle_Inhibitor :: struct {
     destroy: Listener;

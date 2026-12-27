@@ -5,7 +5,11 @@ Rule :: struct {
     floating: bool;
     sticky:   bool;      // Shown on every tag of its output.
     output:   int = -1;  // Index into server.outputs.
+    inhibit_idle: Inhibit_Idle;
 }
+
+// sway's inhibit_idle. UNSET leaves what an earlier rule said.
+Inhibit_Idle :: enum { UNSET; NONE; OPEN; VISIBLE; FOCUS; FULLSCREEN; }
 
 // xdg_toplevel versions; these are C macros, so the bindings don't have them.
 TILED_SINCE_VERSION           :: 2;
@@ -33,6 +37,7 @@ View :: struct {
     mapped, floating, fullscreen: bool;
     urgent:  bool;
     sticky:  bool;
+    inhibit_idle: Inhibit_Idle;  // From the rules; the client's own inhibitors are apart.
     foreign: *wlr_ext_foreign_toplevel_handle_v1;
     taskbar: *Taskbar_Handle;
 
@@ -178,6 +183,7 @@ on_view_map :: (view: *View, _: *void) {
 
 apply_rules :: (view: *View) {
     tags: u32;
+    view.inhibit_idle = .UNSET;
 
     for config.rules {
         if !rule_matches(it, view)  continue;
@@ -185,6 +191,7 @@ apply_rules :: (view: *View) {
         view.floating ||= it.floating;
         view.sticky   ||= it.sticky;
         tags |= it.tags;
+        if it.inhibit_idle  view.inhibit_idle = it.inhibit_idle;
         if it.output >= 0 && it.output < server.outputs.count && !server.outputs[it.output].mirror.source {
             view_set_output(view, server.outputs[it.output]);
         }

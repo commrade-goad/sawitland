@@ -61,6 +61,7 @@ on_new_lock :: (_: *Server, data: *void) {
     server.grab   = .{};
     server.locked = true;
     pointer_refocus();
+    check_idle_inhibitors();
 
     current      = New(Session_Lock);
     current.wlr  = wlr;
@@ -124,6 +125,7 @@ on_lock_surface_destroy :: (surface: *Lock_Surface, _: *void) {
 
 on_unlock :: (lock: *Session_Lock, _: *void) {
     server.locked = false;
+    check_idle_inhibitors();
     wlr_scene_node_set_enabled(*background.node, false);
     wlr_scene_node_set_enabled(*lock.tree.node, false);
     wlr_seat_keyboard_notify_clear_focus(server.seat);

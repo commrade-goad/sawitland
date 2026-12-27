@@ -513,6 +513,7 @@ native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         index := jl_nil(jl);
         if it.output >= 0  index = jl_number(jl, xx it.output);
         put(*p, "output", index);
+        put(*p, "inhibit-idle", optional(jl, name_of(INHIBIT_IDLE, xx it.inhibit_idle)));
         result = jl_cons(jl, finish(*p), result);
     }
     return result;

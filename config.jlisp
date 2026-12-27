@@ -161,9 +161,11 @@
 
 ;; Window rules. app-id and title match substrings; every matching rule applies.
 ;; Keys: 'app-id 'title 'tag 'floating 'sticky 'output (0 is the first monitor)
+;;   'inhibit-idle "open" "visible" "focus" "fullscreen" or "none"
 (rule 'app-id "Gimp" 'floating t)
 ; (rule 'app-id "firefox" 'tag 9)
 ; (rule 'title "Picture-in-Picture" 'floating t)
+; (rule 'inhibit-idle "fullscreen")   ; no 'app-id or 'title: every window
 
 ;; Monitors. The first whose name matches wins; without 'name it matches all.
 ;; Keys: 'name 'scale 'x 'y 'transform (0 90 180 270) 'flipped 'mfact 'nmaster 'layout 'mirror
