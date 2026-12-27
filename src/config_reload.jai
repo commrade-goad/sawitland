@@ -88,10 +88,7 @@ apply_config :: (old: *Config) {
                         old.xkb_options != config.xkb_options ||
                         old.repeat_rate != config.repeat_rate || old.repeat_delay != config.repeat_delay;
     reconfigure_input(keyboard_changed);
-    for input_devices {
-        if it.device.type == .TOUCH   map_touch_device(it.device);
-        if it.device.type == .TABLET  map_tablet_device(it.device);
-    }
+    map_input_to_outputs();
     if old.cursor_size != config.cursor_size || old.cursor_theme != config.cursor_theme  load_cursor_theme();
 
     // Only what changed in the file, so that adjustments made while running survive.

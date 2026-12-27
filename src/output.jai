@@ -294,6 +294,7 @@ on_layout_change :: (_: *Server, _: *void) {
         arrange_layer_surfaces(it);
         arrange(it);
     }
+    map_input_to_outputs();
     lock_layout_changed();
     output_manager_update();
 }

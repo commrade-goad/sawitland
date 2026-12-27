@@ -65,7 +65,8 @@
   'click-method         "default"       ; "default" "none" "button-areas" "clickfinger"
   'send-events          "enabled"       ; "enabled" "disabled" "disabled-on-external-mouse"
   'accel-profile        "adaptive"      ; "adaptive" "flat"
-  'accel-speed          0)              ; -1 to 1
+  'accel-speed          0              ; -1 to 1
+  'scroll-factor        1)              ; 0.1 to 10, scroll speed
 
 ;; Mice and trackpoints take the same names.
 (input "mouse"
@@ -73,7 +74,8 @@
   'left-handed      nil
   'middle-emulation nil
   'accel-profile    "adaptive"
-  'accel-speed      0)
+  'accel-speed      0
+  'scroll-factor    1)
 
 ;; Programs and session
 (bind "Mod+Return"         'spawn terminal)

@@ -235,6 +235,7 @@ server_finish :: () {
     wlr_keyboard_group_destroy(keyboard_group);
     wlr_xcursor_manager_destroy(xcursor);
     wlr_cursor_destroy(cursor);
+    cursor = null;
     unlisten(*backend_destroy);
     if backend  wlr_backend_destroy(backend);
     wlr_allocator_destroy(allocator);

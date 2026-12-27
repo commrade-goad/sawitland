@@ -311,6 +311,7 @@ set_pointer_setting :: (jl: *Jl, p: *Pointer_Settings, name: string, value: *Jl_
         case "left-handed";           p.left_handed          = !jl_is_nil(value);
         case "middle-emulation";      p.middle_emulation     = !jl_is_nil(value);
         case "accel-speed";           p.accel_speed          = number(jl, value, -1, 1);
+        case "scroll-factor";         p.scroll_factor        = number(jl, value, 0.1, 10);
         case "tap-button-map";        p.tap_button_map       = xx choice(jl, value, TAP_BUTTON_MAPS);
         case "scroll-method";         p.scroll_method        = xx choice(jl, value, SCROLL_METHODS);
         case "click-method";          p.click_method         = xx choice(jl, value, CLICK_METHODS);

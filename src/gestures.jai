@@ -91,7 +91,7 @@ on_swipe_end :: (_: *Server, data: *void) {
         return;
     }
     taken_swipe = false;
-    if event.cancelled  return;
+    if event.cancelled || (moved_x == 0 && moved_y == 0)  return;
     if abs(moved_x) > abs(moved_y)  run(ifx moved_x < 0 then Gesture.LEFT else .RIGHT);
     else                            run(ifx moved_y < 0 then Gesture.UP   else .DOWN);
 }

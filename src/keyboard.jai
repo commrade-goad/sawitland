@@ -69,6 +69,15 @@ reconfigure_input :: (keyboard_changed: bool) {
     }
 }
 
+// Monitors come and go after the devices do (at startup too), so map again each time.
+map_input_to_outputs :: () {
+    if !server.cursor  return;  // Shutting down.
+    for input_devices {
+        if it.device.type == .TOUCH   map_touch_device(it.device);
+        if it.device.type == .TABLET  map_tablet_device(it.device);
+    }
+}
+
 advertise_capabilities :: () {
     capabilities := wl_seat_capability.POINTER | .KEYBOARD;
     for input_devices  if it.device.type == .TOUCH  capabilities |= .TOUCH;

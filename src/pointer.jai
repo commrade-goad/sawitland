@@ -75,13 +75,21 @@ pointer_finish :: () {
     unlisten(*new_constraint, *request_start_drag, *start_drag);
 }
 
+// Only touchpads can tap, which is how they are told from mice.
+pointer_settings_for :: (device: *wlr_input_device) -> *Pointer_Settings {
+    if wlr_input_device_is_libinput(device) &&
+       libinput_device_config_tap_get_finger_count(wlr_libinput_get_device_handle(device)) > 0 {
+        return *config.touchpad;
+    }
+    return *config.mouse;
+}
+
 configure_pointer :: (device: *wlr_input_device) {
     if !wlr_input_device_is_libinput(device)  return;  // Nested and headless backends.
     handle := wlr_libinput_get_device_handle(device);
 
-    // Only touchpads can tap, which is how they are told from mice.
-    touchpad := libinput_device_config_tap_get_finger_count(handle) > 0;
-    settings := ifx touchpad then *config.touchpad else *config.mouse;
+    settings := pointer_settings_for(device);
+    touchpad := settings == *config.touchpad;
 
     if touchpad {
         libinput_device_config_tap_set_enabled(handle, xx ifx settings.tap_to_click then 1 else 0);
@@ -383,8 +391,11 @@ on_axis :: (_: *Server, data: *void) {
         }
     }
 
-    wlr_seat_pointer_notify_axis(server.seat, event.time_msec, event.orientation, event.delta,
-                                 event.delta_discrete, event.source, event.relative_direction);
+    // As in sway: the clients are told of a longer or shorter scroll.
+    factor   := pointer_settings_for(*event.pointer.base).scroll_factor;
+    discrete := cast(float64) event.delta_discrete * factor;
+    wlr_seat_pointer_notify_axis(server.seat, event.time_msec, event.orientation, event.delta * factor,
+                                 cast(s32) (discrete + ifx discrete < 0 then -0.5 else 0.5), event.source, event.relative_direction);
 }
 
 on_frame :: (_: *Server, _: *void) {

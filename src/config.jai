@@ -33,6 +33,7 @@ Pointer_Settings :: struct {
     send_events          := libinput_config_send_events_mode.ENABLED;
     accel_profile        := libinput_config_accel_profile.ADAPTIVE;
     accel_speed: float64 = 0;
+    scroll_factor: float64 = 1;  // Scroll speed, applied by us and not by libinput.
 }
 
 Config :: struct {

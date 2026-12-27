@@ -160,6 +160,7 @@ Touchpads and mice are changed with `(input target 'name value ...)`, where the 
 | `send-events` | `"enabled"` `"disabled"` `"disabled-on-external-mouse"` | `"enabled"` |
 | `accel-profile` | `"adaptive"` `"flat"` | `"adaptive"` |
 | `accel-speed` | -1 to 1 | 0 |
+| `scroll-factor` | 0.1 to 10, scroll speed | 1 |
 
 A device ignores what it cannot do; `(inputs)` shows what each one actually uses. `(set 'name value)`
 also accepts these names and applies them to touchpads and mice alike, but `get` does not.

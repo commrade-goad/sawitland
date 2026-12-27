@@ -79,18 +79,23 @@ pads:    [..] *Pad;
 axis, proximity, tip, button, focus: Listener;
 
 tool_for :: (wlr: *wlr_tablet_tool, base: *wlr_input_device) -> *Tool {
-    if wlr.data  return cast(*Tool) wlr.data;
-    for tablets {
-        if it.device != base  continue;
-        tool := New(Tool);
-        tool.tablet = it;
-        tool.v2     = wlr_tablet_tool_create(manager, server.seat, wlr);
-        wlr.data    = tool;
-        listen(*tool.destroy,    *wlr.events.destroy,        wlr,  on_tool_destroy);
-        listen(*tool.set_cursor, *tool.v2.events.set_cursor, tool, on_tool_set_cursor);
+    tablet: *Tablet;
+    for tablets  if it.device == base  tablet = it;
+    if !tablet  return null;
+
+    // One pen can be used on several tablets, so this is not fixed when it is first seen.
+    if wlr.data {
+        tool := cast(*Tool) wlr.data;
+        tool.tablet = tablet;
         return tool;
     }
-    return null;
+    tool := New(Tool);
+    tool.tablet = tablet;
+    tool.v2     = wlr_tablet_tool_create(manager, server.seat, wlr);
+    wlr.data    = tool;
+    listen(*tool.destroy,    *wlr.events.destroy,        wlr,  on_tool_destroy);
+    listen(*tool.set_cursor, *tool.v2.events.set_cursor, tool, on_tool_set_cursor);
+    return tool;
 }
 
 on_tool_destroy :: (wlr: *wlr_tablet_tool, _: *void) {

@@ -63,6 +63,7 @@ pointer_settings :: (jl: *Jl, s: *Pointer_Settings) -> *Jl_Object {
     put(*p, "send-events",          jl_string(jl, name_of(SEND_EVENTS, xx s.send_events)));
     put(*p, "accel-profile",        jl_string(jl, name_of(ACCEL_PROFILES, xx s.accel_profile)));
     put(*p, "accel-speed",          real(jl, s.accel_speed));
+    put(*p, "scroll-factor",        real(jl, s.scroll_factor));
     return finish(*p);
 }
 
