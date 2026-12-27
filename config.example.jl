@@ -48,7 +48,7 @@
 ;; Touchpad and mouse
 (set 'tap-to-click         t)
 (set 'tap-and-drag         t)
-(set 'drag-lock            t)
+(set 'drag-lock            nil)
 (set 'tap-button-map       "lrm")           ; fingers 1 2 3: "lrm" "lmr"
 (set 'natural-scroll       t)
 (set 'disable-while-typing t)
