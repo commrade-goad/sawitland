@@ -2,6 +2,25 @@ spawn_action :: (argument: Argument) {
     spawn(argument.command);
 }
 
+// argument.i is a Power, argument.command an output's name or "" for all of them.
+dpms :: (argument: Argument) {
+    on := argument.i == xx Power.ON;
+    if argument.i == xx Power.TOGGLE {
+        // Off if anything named is lit, so that monitors in different states end up alike.
+        on = true;
+        for server.outputs  if (!argument.command || to_string(it.wlr.name) == argument.command) && it.wlr.enabled  on = false;
+    }
+
+    found := false;
+    for server.outputs {
+        if argument.command && to_string(it.wlr.name) != argument.command  continue;
+        found = true;
+        // Only wakes what was put to sleep: a disabled output stays disabled.
+        if (on && it.asleep) || (!on && it.wlr.enabled)  set_output_power(it, on);
+    }
+    if argument.command && !found  log_error("dpms: no output named %.", argument.command);
+}
+
 quit :: (argument: Argument) {
     wl_display_terminate(server.display);
 }

@@ -91,6 +91,7 @@
 (bind "Mod+Shift+c"      'close)
 (bind "Mod+Shift+space"  'toggle-floating)
 (bind "Mod+Shift+f"      'toggle-fullscreen)
+; (bind "Mod+Shift+o" 'dpms "toggle")   ; or "off" / "on", with an output name after it for one monitor
 
 ;; Layout
 (bind "Mod+h"     'mfact -0.05)
@@ -126,7 +127,7 @@
 (mouse "Mod+Middle" 'toggle-floating)
 (mouse "Mod+Right"  'resize)
 
-;; Media keys, any xkb key name works. bind-locked also works on the lock screen (spawn only).
+;; Media keys, any xkb key name works. bind-locked also works on the lock screen (spawn and dpms only).
 ; (bind-locked "XF86AudioRaiseVolume"  'spawn "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")
 ; (bind-locked "XF86AudioLowerVolume"  'spawn "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")
 ; (bind-locked "XF86AudioMute"         'spawn "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")

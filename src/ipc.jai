@@ -1,7 +1,7 @@
 // A Unix socket that runs JL in the compositor. A client sends its code, closes its
 // side for writing, and reads back what was printed and the value of the last expression.
 //
-//     echo '(view 3)' | nc -U -N $REWL_SOCKET
+//     echo '(view 3)' | nc -U -N $SAWITLAND_SOCKET
 
 IPC_MAX_REQUEST :: 64 * 1024;
 IPC_MAX_CLIENTS :: 16;
@@ -38,7 +38,7 @@ ipc_init :: (display_name: string) {
     }
 
     socket_path = copy_string(path);
-    Posix.setenv("REWL_SOCKET", c_path, 1);
+    Posix.setenv("SAWITLAND_SOCKET", c_path, 1);
     listen_source = wl_event_loop_add_fd(server.event_loop, listen_fd, EVENT_READABLE, on_connect, null);
     interpreter_init();
 }
@@ -91,7 +91,10 @@ interpreter_init :: () {
     jl_init(jl);
 
     for ACTIONS {
-        if !it.for_mouse  jl_define(jl, it.name, native_action, jl_symbol(jl, it.name));
+        if it.for_mouse  continue;
+        // An idle timer has to reach the monitors behind the lock screen too.
+        native := ifx it.action == dpms then native_locked_action else native_action;
+        jl_define(jl, it.name, native, jl_symbol(jl, it.name));
     }
     config_define_running(jl);
     jl_define(jl, "set",     native_set_running);
@@ -197,6 +200,11 @@ run :: (source: string) -> string {
 native_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if server.locked  jl_fail(jl, "the session is locked");
     else              config_run_action(jl, cast(*Jl_Object) data, args);
+    return jl_nil(jl);
+}
+
+native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    config_run_action(jl, cast(*Jl_Object) data, args);
     return jl_nil(jl);
 }
 

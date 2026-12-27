@@ -195,7 +195,7 @@ server_run :: (startup_command: string) {
     Posix.setenv("XDG_CURRENT_DESKTOP", temp_c_string(DESKTOP_NAME), 1);
     log("sawitland set XDG_CURRENT_DESKTOP = %", DESKTOP_NAME);
 
-    ipc_init(to_string(socket));  // Before the startup command, which gets REWL_SOCKET.
+    ipc_init(to_string(socket));  // Before the startup command, which gets SAWITLAND_SOCKET.
 
     if startup_command  spawn_startup(startup_command);
     run_execs();

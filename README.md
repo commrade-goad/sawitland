@@ -34,7 +34,7 @@ with a mistake in it the old settings stay and the error is logged.
 - `(set 'name value)`: the settings are the fields of `Config` in `src/config.jai`, with `-`
   for `_` (`xkb_layout` is `xkb-layout`). Colors are `0xRRGGBBAA`.
 - `(bind "Mod+x" 'action arg)`, `(mouse "Mod+Left" 'move)`, `(scroll "Mod+Up" ...)`,
-  `(unbind "Mod+x")`, `(unbind-all)`, and `(bind-locked ...)` for spawns that work on the lock screen
+  `(unbind "Mod+x")`, `(unbind-all)`, and `(bind-locked ...)` for spawns and `dpms` that work on the lock screen
 - `(rule 'app-id "x" 'title "y" 'tag 2 'floating t 'output 1)`, applies to new windows
 - `(monitor ...)` also takes `'mode "1920x1080@60"`, `'custom-mode t`, `'modeline "..."`,
   `'subpixel "rgb"` and `'scale-filter "nearest"`
@@ -46,7 +46,15 @@ with a mistake in it the old settings stay and the error is logged.
 
 Actions: spawn quit close focus-next move-in-stack zoom mfact nmaster layout
 toggle-floating toggle-fullscreen toggle-sticky view tag toggle-view toggle-tag focus-output
-move-to-output, and for the mouse move resize.
+move-to-output, dpms, and for the mouse move resize.
+
+`(dpms "off")`, `"on"` or `"toggle"` powers all monitors, `(dpms "off" "HDMI-A-1")` one of them.
+Windows stay where they are. Input does not wake a monitor, so give it a key or let an idle
+daemon do it:
+
+    (bind "Mod+Shift+o" 'dpms "toggle")
+
+    swayidle -w timeout 300 "mandor-jaluk '(dpms \"off\")'" resume "mandor-jaluk '(dpms \"on\")'"
 
 A monitor also takes `'adaptive-sync t`, `'icc "~/display.icc"` and `'hdr t` (color profiles and
 HDR need `WLR_RENDERER=vulkan`).
@@ -64,7 +72,7 @@ It exits 1 if the code failed, and 2 if there was no sawitland to send it to. An
 works too: send the code, close the writing side, and read the reply.
 
 - Actions take what `bind` does: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, ... They are
-  refused while the session is locked.
+  refused while the session is locked, except `dpms`.
 - `(set 'name value)` changes a setting and `(get 'name)` reads it, see below.
 - `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, `gesture`, `rule`, `monitor` and
   `input` change what is running as they would in `config.jlisp`. A `rule` affects windows opened

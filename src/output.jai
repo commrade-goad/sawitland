@@ -61,6 +61,8 @@ on_new_output :: (_: *Server, data: *void) {
     output := New(Output);
     output.wlr = wlr;
     wlr.data   = output;
+    // So that (dpms "on") finds it again.
+    output.asleep = output_powered_off(to_string(wlr.name));
 
     _, rule := monitor_rule(*config, wlr);
     output.mfact   = rule.mfact;
@@ -166,7 +168,11 @@ on_output_power_mode :: (_: *Server, data: *void) {
     output := cast(*Output) event.output.data;
     if !output  return;
 
-    on := cast(u32) event.mode != 0;
+    set_output_power(output, cast(u32) event.mode != 0);
+}
+
+// DPMS: the monitor goes dark and everything on it stays where it was.
+set_output_power :: (output: *Output, on: bool) {
     if on {
         if !enable_output(output.wlr)  return;
     } else {
@@ -177,7 +183,7 @@ on_output_power_mode :: (_: *Server, data: *void) {
         wlr_output_state_finish(*state);
         if !committed  return;
     }
-    set_output_off(to_string(output.wlr.name), !on);
+    set_output_off(to_string(output.wlr.name), !on, powered_off = true);
     output.asleep = !on;
 
     if output.mirror.source {
@@ -298,27 +304,36 @@ output_at :: (x: float64, y: float64) -> *Output {
 }
 
 // Remembers which outputs were turned off, to keep them that way across reconnects.
-set_output_off :: (name: string, off: bool) {
-    for outputs_off {
-        if it != name  continue;
-        if !off {
-            free(it);
+// `powered_off` for DPMS, as opposed to an output that was disabled.
+set_output_off :: (name: string, off: bool, powered_off := false) {
+    for * outputs_off {
+        if it.name != name  continue;
+        if off {
+            it.powered_off = powered_off;
+        } else {
+            free(it.name);
             remove it;
         }
         return;
     }
-    if off  array_add(*outputs_off, copy_string(name));
+    if off  array_add(*outputs_off, .{copy_string(name), powered_off});
 }
 
 output_is_off :: (name: string) -> bool {
-    for outputs_off  if it == name  return true;
+    for outputs_off  if it.name == name  return true;
+    return false;
+}
+
+output_powered_off :: (name: string) -> bool {
+    for outputs_off  if it.name == name  return it.powered_off;
     return false;
 }
 
 #scope_file
 
-// Names of the outputs that were turned off, kept while they are disconnected.
-outputs_off: [..] string;
+// The outputs that were turned off, kept while they are disconnected.
+Output_Off :: struct { name: string; powered_off: bool; }
+outputs_off: [..] Output_Off;
 
 // Hands an output's surfaces and views over to another one.
 move_off :: (output: *Output) {

@@ -57,7 +57,12 @@ name_of :: (table: [] Named, value: int) -> string {
 
 Action :: #type (argument: Argument);
 
-Kind :: enum { NONE; COMMAND; STEP; AMOUNT; LAYOUT; VIEW_TAG; TAG; DIRECTION; }
+Power :: enum { OFF; ON; TOGGLE; }
+
+POWER_STATES := Named.[.{"off", cast(int) Power.OFF}, .{"on", cast(int) Power.ON},
+    .{"toggle", cast(int) Power.TOGGLE}];
+
+Kind :: enum { NONE; COMMAND; STEP; AMOUNT; LAYOUT; VIEW_TAG; TAG; DIRECTION; POWER; }
 
 Action_Info :: struct {
     name:      string;
@@ -79,6 +84,7 @@ ACTIONS := Action_Info.[
     .{"layout",            set_layout,         .LAYOUT,    false},
     .{"toggle-floating",   toggle_floating,    .NONE,      false},
     .{"toggle-fullscreen", toggle_fullscreen,  .NONE,      false},
+    .{"dpms",              dpms,               .POWER,     false},
     .{"view",              view_tags,          .VIEW_TAG,  false},
     .{"tag",               tag_focused,        .TAG,       false},
     .{"toggle-view",       toggle_view_tags,   .TAG,       false},
@@ -373,13 +379,13 @@ native_bind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 }
 
 // (bind-locked "XF86AudioMute" 'spawn "..."): also works on the lock screen. Only for
-// spawn, so that nobody can move windows about behind the lock.
+// spawn and dpms, so that nobody can move windows about behind the lock.
 native_bind_locked :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     mods, key := combo(jl, jl_next_arg(jl, *args));
     action, argument := parse_action(jl, c, *args, false);
     sym := key_symbol(jl, key);
-    if !jl.failed && action != spawn_action  jl_fail(jl, "bind-locked only takes 'spawn");
+    if !jl.failed && action != spawn_action && action != dpms  jl_fail(jl, "bind-locked only takes 'spawn or 'dpms");
     if jl.failed  return jl_nil(jl);
 
     remove_key(c, mods, sym);
@@ -621,6 +627,9 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
             else  jl_fail(jl, "a tag is 1 to % or \"all\"", MAX_TAGS);
         case .DIRECTION;
             argument.i = choice(jl, value, DIRECTIONS);
+        case .POWER;
+            argument.i = choice(jl, value, POWER_STATES);
+            if !jl_is_nil(args.*)  argument.command = keep(c, jl_to_string(jl, jl_next_arg(jl, args)));
     }
     return action, argument;
 }

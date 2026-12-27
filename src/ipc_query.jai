@@ -110,7 +110,7 @@ native_session :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     put(*p, "vt-active", !server.session || server.session.active);
     put(*p, "wayland-display",  jl_string(jl, environment("WAYLAND_DISPLAY")));
     put(*p, "xwayland-display", jl_string(jl, environment("DISPLAY")));
-    put(*p, "socket",           jl_string(jl, environment("REWL_SOCKET")));
+    put(*p, "socket",           jl_string(jl, environment("SAWITLAND_SOCKET")));
 
     output := jl_nil(jl);
     if server.selected_output  output = text(jl, server.selected_output.wlr.name);
@@ -439,6 +439,9 @@ describe_bind :: (jl: *Jl, mods: u32, key: string, action: (argument: Argument),
             case .AMOUNT;   value = real(jl, argument.f);
             case .LAYOUT;   if argument.i >= 0  value = jl_string(jl, name_of(LAYOUTS, argument.i));
             case .DIRECTION;  value = jl_string(jl, name_of(DIRECTIONS, argument.i));
+            case .POWER;
+                value = jl_string(jl, name_of(POWER_STATES, argument.i));
+                if argument.command  value = jl_cons(jl, value, jl_cons(jl, jl_string(jl, argument.command), jl_nil(jl)));
             case .VIEW_TAG; #through;
             case .TAG;
                 if argument.i == (1 << MAX_TAGS) - 1  value = jl_string(jl, "all");
