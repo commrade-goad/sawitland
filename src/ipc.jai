@@ -9,9 +9,14 @@ IPC_MAX_STEPS   :: 200_000;  // Runs on the compositor's thread, so a loop must 
 IPC_MAX_REPLY   :: 1 << 20;
 
 Ipc_Event :: enum_flags u32 {
-    STATUS;  // Tags, focus, layout, output changes.
+    TAGS;    // Output selection, output tags, view tags/count/urgency/sticky.
+    FOCUS;   // Focused view, title, app-id, fullscreen, floating.
+    LAYOUT;  // Output layout, mfact, nmaster.
     RELOAD;  // Config reloaded.
 }
+
+STATUS_EVENTS :: Ipc_Event.TAGS | .FOCUS | .LAYOUT;
+ALL_EVENTS    :: STATUS_EVENTS | .RELOAD;
 
 ipc_init :: (display_name: string) {
     runtime := environment("XDG_RUNTIME_DIR");
@@ -63,7 +68,9 @@ ipc_finish :: () {
 
 ipc_notify :: (events: Ipc_Event) {
     if listen_fd < 0 || !subscribers.count  return;
-    if events & .STATUS  broadcast(.STATUS, "status\n");
+    if events & .TAGS    broadcast(.TAGS,   "tags\n");
+    if events & .FOCUS   broadcast(.FOCUS,  "focus\n");
+    if events & .LAYOUT  broadcast(.LAYOUT, "layout\n");
     if events & .RELOAD  broadcast(.RELOAD, "reload\n");
 }
 
@@ -261,20 +268,23 @@ native_reload :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 
 parse_subscribe_mask :: (text: string) -> Ipc_Event, string {
     parts := split(text, " ",, temp);
-    if parts.count == 1  return .STATUS | .RELOAD, "";
+    if parts.count == 1  return ALL_EVENTS, "";
 
     mask: Ipc_Event;
     for 1..parts.count - 1 {
         name := parts[it];
         if !name  continue;
         if name == {
-            case "status";  mask |= .STATUS;
+            case "tags";    mask |= .TAGS;
+            case "focus";   mask |= .FOCUS;
+            case "layout";  mask |= .LAYOUT;
+            case "status";  mask |= STATUS_EVENTS;
             case "reload";  mask |= .RELOAD;
-            case "all";     mask |= .STATUS | .RELOAD;
+            case "all";     mask |= ALL_EVENTS;
             case;           return 0, tprint("error: unknown event '%'\n", name);
         }
     }
-    if !mask  return .STATUS | .RELOAD, "";
+    if !mask  return ALL_EVENTS, "";
     return mask, "";
 }
 

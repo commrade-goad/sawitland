@@ -1,7 +1,6 @@
-// The same lines dwl prints, so bars written for it work (dwlb, Waybar's dwl/tags).
-// The startup command reads them on stdin. Without one they go to stdout.
+// Coalesces compositor state changes once per event loop turn, syncs the foreign
+// taskbar protocol, and notifies IPC subscribers only for categories that changed.
 
-// Cheap to call often: it prints once per event loop turn, and only if something changed.
 print_status :: () {
     if !server.status_idle {
         server.status_idle = wl_event_loop_add_idle(server.event_loop, on_status_idle, null);
@@ -15,64 +14,93 @@ status_finish :: () {
 
 #scope_file
 
-last_status: string;
+State_Hashes :: struct {
+    tags:   u64;
+    focus:  u64;
+    layout: u64;
+}
+
+last_hashes: State_Hashes;
 
 on_status_idle :: (_: *void) #c_call {
     push_context callback_context {
         server.status_idle = null;
-        ipc_notify(.STATUS);
         taskbar_sync();
-        write_status();
+
+        now := compute_state_hashes();
+        events: Ipc_Event;
+        if now.tags   != last_hashes.tags    events |= .TAGS;
+        if now.focus  != last_hashes.focus   events |= .FOCUS;
+        if now.layout != last_hashes.layout  events |= .LAYOUT;
+        last_hashes = now;
+
+        if events  ipc_notify(events);
     }
 }
 
-write_status :: () {
-    builder: String_Builder;
-    builder.allocator = temp;
+compute_state_hashes :: () -> State_Hashes {
+    FNV_OFFSET :: 0xcbf29ce484222325;
+    tags_h:   u64 = FNV_OFFSET;
+    focus_h:  u64 = FNV_OFFSET;
+    layout_h: u64 = FNV_OFFSET;
 
     for output: server.outputs {
         if output.mirror.source  continue;
-        name := to_string(output.wlr.name);
+        hash_u64(*tags_h, cast(u64) output);
+        hash_bool(*tags_h, output == server.selected_output);
+        hash_u64(*tags_h, output.tags);
 
-        occupied, urgent: u32;
-        top: *View;
-        tiled: int;
-        for server.views {
-            if it.output != output  continue;
-            if view_visible(it, output) && !it.floating && !it.fullscreen  tiled += 1;
-            occupied |= it.tags;
-            if it.urgent  urgent |= it.tags;
-        }
-        for server.focus_stack  if view_visible(it, output) { top = it; break; }
-
-        if top {
-            print_to_builder(*builder, "% title %\n",  name, to_string(view_title(top)));
-            print_to_builder(*builder, "% appid %\n",  name, to_string(view_app_id(top)));
-            print_to_builder(*builder, "% fullscreen %\n", name, cast(int) top.fullscreen);
-            print_to_builder(*builder, "% floating %\n",   name, cast(int) top.floating);
-        } else {
-            print_to_builder(*builder, "% title \n% appid \n% fullscreen \n% floating \n", name, name, name, name);
-        }
-
-        symbol: string;
-        if output.layout == {
-            case .TILE;     symbol = "[]=";
-            case .MONOCLE;  symbol = ifx tiled then tprint("[%]", tiled) else "[M]";
-            case .FLOATING; symbol = "><>";
-        }
-
-        selected_tags: u32;
-        if top  selected_tags = top.tags;
-        print_to_builder(*builder, "% selmon %\n", name, cast(int) (output == server.selected_output));
-        print_to_builder(*builder, "% tags % % % %\n", name, occupied, output.tags, selected_tags, urgent);
-        print_to_builder(*builder, "% layout %\n", name, symbol);
+        hash_u64(*layout_h, cast(u64) output);
+        hash_u64(*layout_h, cast(u64) cast(int) output.layout);
+        hash_u64(*layout_h, cast(u64) output.nmaster);
+        mfact := output.mfact;
+        mfact_bits: u32;
+        memcpy(*mfact_bits, *mfact, size_of(u32));
+        hash_u64(*layout_h, mfact_bits);
     }
 
-    status := builder_to_string(*builder,, temp);
-    if status == last_status  return;
-    free(last_status);
-    last_status = copy_string(status);
+    for view: server.views {
+        hash_u64(*tags_h, cast(u64) view.output);
+        hash_u64(*tags_h, view.tags);
+        hash_bool(*tags_h, view.urgent);
+        hash_bool(*tags_h, view.sticky);
+    }
 
-    // stdout does not block: a bar that stops reading loses updates instead of freezing us.
-    Posix.write(1, status.data, xx status.count);
+    top := focused_view();
+    hash_u64(*focus_h, cast(u64) top);
+    if top {
+        hash_cstr(*focus_h, view_title(top));
+        hash_cstr(*focus_h, view_app_id(top));
+        hash_bool(*focus_h, top.fullscreen);
+        hash_bool(*focus_h, top.floating);
+    }
+
+    return .{tags = tags_h, focus = focus_h, layout = layout_h};
+}
+
+hash_byte :: (h: *u64, b: u8) {
+    h.* ^= b;
+    h.* *= 0x100000001b3;
+}
+
+hash_bool :: (h: *u64, v: bool) {
+    hash_byte(h, ifx v then cast(u8) 1 else cast(u8) 0);
+}
+
+hash_u64 :: (h: *u64, v: u64) {
+    x := v;
+    for 0..7 {
+        hash_byte(h, cast(u8) (x & 0xff));
+        x >>= 8;
+    }
+}
+
+hash_cstr :: (h: *u64, s: *u8) {
+    if !s { hash_byte(h, 0xff); return; }
+    p := s;
+    while p.* {
+        hash_byte(h, p.*);
+        p += 1;
+    }
+    hash_byte(h, 0);
 }
