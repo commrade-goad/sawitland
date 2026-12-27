@@ -1,3 +1,29 @@
+(= map (fn (items f)
+  (let out nil)
+  (while items
+    (= out (cons (f (car items)) out))
+    (= items (cdr items)))
+  (list-of (reverse out))))
+
+(= filter (fn (items keep)
+  (let out nil)
+  (while items
+    (if (keep (car items)) (= out (cons (car items) out)))
+    (= items (cdr items)))
+  (list-of (reverse out))))
+
+(= find (fn (items matches)
+  (while (and items (not (matches (car items))))
+    (= items (cdr items)))
+  (car items)))
+
+(= reverse (fn (items)
+  (let out nil)
+  (while items
+    (= out (cons (car items) out))
+    (= items (cdr items)))
+  out))
+
 (= field (fn (plist key)
   (while (and plist (not (is (car plist) key)))
     (= plist (cdr (cdr plist))))

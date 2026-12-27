@@ -5,10 +5,11 @@
 #import "String";
 
 USAGE :: #string END
-usage: mandor-jaluk [-s socket] [code...]
-       mandor-jaluk [-s socket] --subscribe events [code... | -]
+usage: mandor-jaluk [-s socket] [-j] [code...]
+       mandor-jaluk [-s socket] [-j] --subscribe events [code... | -]
 
   mandor-jaluk '(outputs)'
+  mandor-jaluk -j '(tags)'        -j, --json: the value of the code as JSON
   mandor-jaluk "(set 'gap 0)"
   mandor-jaluk --subscribe status,reload              stream event names
   mandor-jaluk --subscribe status,reload '(tags)'     run now and on each event
@@ -25,6 +26,7 @@ main :: () {
     words: [..] string;
     from_stdin := false;
     subscribe  := false;
+    json       := false;
 
     index := 1;
     while index < args.count {
@@ -41,6 +43,8 @@ main :: () {
             if index == args.count  fail("--subscribe needs event names (e.g. status,reload or all)");
             subscribe = true;
             events = args[index];
+        } else if arg == "-j" || arg == "--json" {
+            json = true;
         } else if arg == "-" {
             from_stdin = true;
         } else {
@@ -63,6 +67,9 @@ main :: () {
             code = read_all(0);
         }
     }
+
+    // The newline ends a comment the code may finish with.
+    if json && code  code = tprint("(print-json (do %\n))", code);
 
     if !path  path = environment("SAWITLAND_SOCKET");
     if !path {

@@ -6,6 +6,9 @@ query_define :: (jl: *Jl) {
     jl_define(jl, "get",           native_get);
     jl_define(jl, "session",       native_session);
     jl_define(jl, "outputs",       native_outputs);
+    jl_define(jl, "tags",          native_tags);
+    jl_define(jl, "print-json",    native_print_json);
+    jl_define(jl, "list-of",       native_list_of);
     jl_define(jl, "views",         native_views);
     jl_define(jl, "focused",       native_focused);
     jl_define(jl, "layers",        native_layers);
@@ -131,15 +134,216 @@ native_session :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
             if keyboard.modifiers.group == xx it  active = name;
         }
     }
-    put(*p, "keyboard-layouts", layouts);
+    put(*p, "keyboard-layouts", list_of(jl, layouts));
     put(*p, "keyboard-layout",  active);
     return finish(*p);
 }
 
+// What (outputs), (views) and (tags) can be narrowed by: a monitor's name as a string, or
+// "focused" for the focused one ("" is all of them), a tag's number, and the symbols in `flags`.
+Filter :: struct {
+    monitor: string;
+    tag:     int;
+    flags:   u32;  // A bit for each name in the `flags` that were allowed.
+}
+
+parse_filter :: (jl: *Jl, args: *Jl_Object, flags: [] string, takes_tag := false) -> Filter {
+    filter: Filter;
+    while !jl_is_nil(args) && !jl.failed {
+        value := jl_next_arg(jl, *args);
+        if value.type == .STRING {
+            filter.monitor = value.text;
+        } else if value.type == .NUMBER && takes_tag {
+            number := cast(int) value.number;
+            if number < 1 || number > MAX_TAGS  jl_fail(jl, "no tag %", number);
+            else                                filter.tag = number;
+        } else if value.type == .SYMBOL {
+            found := false;
+            for flags  if it == value.symbol.name {
+                filter.flags |= cast(u32) 1 << cast(u32) it_index;
+                found = true;
+            }
+            if !found  jl_fail(jl, "no filter '%", value.symbol.name);
+        } else {
+            jl_fail(jl, "cannot filter by that");
+        }
+    }
+    if filter.monitor && filter.monitor != "focused" {
+        found := false;
+        for server.outputs  if to_string(it.wlr.name) == filter.monitor  found = true;
+        if !found  jl_fail(jl, "no output named %", filter.monitor);
+    }
+    return filter;
+}
+
+wanted :: (filter: Filter, output: *Output) -> bool {
+    if !filter.monitor  return true;
+    if !output  return false;
+    if filter.monitor == "focused"  return output == server.selected_output;
+    return to_string(output.wlr.name) == filter.monitor;
+}
+
+list_of :: (jl: *Jl, list: *Jl_Object) -> *Jl_Object {
+    return ifx jl_is_nil(list) then jl_empty_list(jl) else list;
+}
+
+native_list_of :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    return list_of(jl, jl_next_arg(jl, *args));
+}
+
 native_outputs :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    filter := parse_filter(jl, args, .[]);
     result := jl_nil(jl);
-    for < server.outputs  result = jl_cons(jl, describe_output(jl, it), result);
-    return result;
+    if jl.failed  return result;
+    for < server.outputs  if wanted(filter, it)  result = jl_cons(jl, describe_output(jl, it), result);
+    return list_of(jl, result);
+}
+
+TAG_FLAGS :: string.["active", "occupied", "urgent", "merged"];
+
+Tag_State :: struct {
+    active, focused, urgent: bool;
+    windows: int;
+}
+
+// (tags), (tags "eDP-1" 'active), ... Every tag up to tag-count, and any beyond it with a
+// window. Flags other than 'merged keep the tags that are any of them.
+native_tags :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    filter := parse_filter(jl, args, TAG_FLAGS);
+    if jl.failed  return jl_nil(jl);
+
+    ACTIVE   :: cast(u32) 1;
+    OCCUPIED :: cast(u32) 2;
+    URGENT   :: cast(u32) 4;
+    MERGED   :: cast(u32) 8;
+    keep   := filter.flags & ~MERGED;
+    merged := (filter.flags & MERGED) != 0;
+
+    result := jl_nil(jl);
+    emit :: (tag: int, state: Tag_State, monitor: *u8) #expand {
+        occupied := state.windows > 0;
+        if (tag < cast(int) config.tag_count + 1 || occupied) &&
+           (!`keep || (`keep & `ACTIVE && state.active) || (`keep & `OCCUPIED && occupied) || (`keep & `URGENT && state.urgent)) {
+            p := plist(`jl);
+            put(*p, "id",       tag);
+            put(*p, "output",   text(`jl, monitor));
+            put(*p, "active",   state.active);
+            put(*p, "focused",  state.focused);
+            put(*p, "occupied", occupied);
+            put(*p, "urgent",   state.urgent);
+            put(*p, "windows",  state.windows);
+            `result = jl_cons(`jl, finish(*p), `result);
+        }
+    }
+
+    total: [MAX_TAGS] Tag_State;
+    // Backwards, as each entry goes in front of the ones before it.
+    for < output: server.outputs {
+        if output.mirror.source || !wanted(filter, output)  continue;
+        for < index: 0..MAX_TAGS - 1 {
+            bit := cast(u32) 1 << cast(u32) index;
+            state: Tag_State;
+            state.active  = (output.tags & bit) != 0;
+            state.focused = state.active && output == server.selected_output;
+            for server.views {
+                if it.output != output || !(it.tags & bit)  continue;
+                state.windows += 1;
+                state.urgent ||= it.urgent;
+            }
+            if merged {
+                total[index].active  ||= state.active;
+                total[index].focused ||= state.focused;
+                total[index].urgent  ||= state.urgent;
+                total[index].windows += state.windows;
+            } else {
+                emit(index + 1, state, output.wlr.name);
+            }
+        }
+    }
+    if merged  for < 0..MAX_TAGS - 1  emit(it + 1, total[it], null);
+    return list_of(jl, result);
+}
+
+// (print-json value): a list of (key value ...) is an object, any other list an array.
+native_print_json :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    value := jl_next_arg(jl, *args);
+    if jl.failed  return jl_nil(jl);
+
+    builder: String_Builder;
+    builder.allocator = jl.allocator;
+    defer free_buffers(*builder);
+    if !write_json(*builder, jl, value, 0) {
+        jl_fail(jl, "too big or too deep to write as JSON");
+        return jl_nil(jl);
+    }
+    append(*builder, "\n");
+    json := builder_to_string(*builder, allocator = jl.allocator);
+    defer free(json,, jl.allocator);
+    jl.output(json);
+    return jl_nil(jl);
+}
+
+// False once past what a reply holds, which a list that loops back on itself would reach.
+write_json :: (builder: *String_Builder, jl: *Jl, value: *Jl_Object, depth: int) -> bool {
+    if depth > 32 || builder_string_length(builder) > IPC_MAX_REPLY  return false;
+
+    if value.type == {
+        case .NIL;
+            if jl_is_false(jl, value)            append(builder, "false");
+            else if jl_is_empty_list(jl, value)  append(builder, "[]");
+            else                                 append(builder, "null");
+        case .NUMBER;
+            jl_write(builder, value);
+        case .STRING;
+            write_json_string(builder, value.text);
+        case .SYMBOL;
+            if value == jl_bool(jl, true)  append(builder, "true");
+            else                           write_json_string(builder, value.symbol.name);
+        case .PAIR;
+            object := is_plist(jl, value);
+            append(builder, ifx object then "{" else "[");
+            index := 0;
+            list  := value;
+            while list.type == .PAIR {
+                if index  append(builder, ifx object && index & 1 then ":" else ",");
+                if !write_json(builder, jl, list.pair.car, depth + 1)  return false;
+                list = list.pair.cdr;
+                index += 1;
+            }
+            append(builder, ifx object then "}" else "]");
+        case;
+            append(builder, "null");
+    }
+    return true;
+}
+
+is_plist :: (jl: *Jl, list: *Jl_Object) -> bool {
+    length := 0;
+    while list.type == .PAIR && length <= 1024 {
+        if !(length & 1) {
+            key := list.pair.car;
+            if key.type != .SYMBOL || key == jl_bool(jl, true)  return false;
+        }
+        list = list.pair.cdr;
+        length += 1;
+    }
+    return !(length & 1);
+}
+
+write_json_string :: (builder: *String_Builder, text: string) {
+    append(builder, "\"");
+    for text {
+        if it == {
+            case #char "\"";  append(builder, "\\\"");
+            case #char "\\";  append(builder, "\\\\");
+            case #char "\n";  append(builder, "\\n");
+            case #char "\t";  append(builder, "\\t");
+            case;
+                if it < 32  print_to_builder(builder, "\\u%", formatInt(it, base = 16, minimum_digits = 4));
+                else        append(builder, it);
+        }
+    }
+    append(builder, "\"");
 }
 
 describe_output :: (jl: *Jl, output: *Output) -> *Jl_Object {
@@ -194,7 +398,7 @@ describe_output :: (jl: *Jl, output: *Output) -> *Jl_Object {
     put(*p, "mode-width",  cast(int) wlr.width);
     put(*p, "mode-height", cast(int) wlr.height);
     put(*p, "refresh",     real(jl, cast(float64) wlr.refresh / 1000));
-    put(*p, "modes",       modes);
+    put(*p, "modes",       list_of(jl, modes));
 
     put(*p, "scale",          real(jl, wlr.scale));
     put(*p, "scale-filter",   jl_string(jl, name_of(SCALE_FILTERS, xx output.scale_filter)));
@@ -219,10 +423,18 @@ describe_output :: (jl: *Jl, output: *Output) -> *Jl_Object {
     return finish(*p);
 }
 
+// (views "focused" 3), (views 'visible): see Filter.
 native_views :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    filter := parse_filter(jl, args, .["visible"], takes_tag = true);
     result := jl_nil(jl);
-    for < server.views  result = jl_cons(jl, describe_view(jl, it), result);
-    return result;
+    if jl.failed  return result;
+    for < server.views {
+        if !wanted(filter, it.output)  continue;
+        if filter.tag && !(it.tags & (cast(u32) 1 << cast(u32) (filter.tag - 1)))  continue;
+        if filter.flags && !(it.output && view_visible(it, it.output))  continue;
+        result = jl_cons(jl, describe_view(jl, it), result);
+    }
+    return list_of(jl, result);
 }
 
 native_focused :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -289,7 +501,7 @@ native_layers :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     for < output: server.outputs {
         for < output.layer_surfaces  result = jl_cons(jl, describe_layer(jl, it), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 describe_layer :: (jl: *Jl, layer: *Layer_Surface) -> *Jl_Object {
@@ -343,7 +555,7 @@ describe_layer :: (jl: *Jl, layer: *Layer_Surface) -> *Jl_Object {
 native_inputs :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     result := jl_nil(jl);
     for < input_devices  result = jl_cons(jl, describe_input(jl, it.device), result);
-    return result;
+    return list_of(jl, result);
 }
 
 describe_input :: (jl: *Jl, device: *wlr_input_device) -> *Jl_Object {
@@ -472,7 +684,7 @@ native_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         name := ifx length > 0 then to_string(buffer.data) else "";
         result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 native_mouse_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -481,7 +693,7 @@ native_mouse_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         name := name_of(MOUSE_BUTTONS, xx it.button);
         result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 native_scroll_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -490,7 +702,7 @@ native_scroll_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         name := name_of(SCROLL_DIRECTIONS, xx it.direction);
         result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 native_gestures :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -499,7 +711,7 @@ native_gestures :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         name := tprint("%+%", it.fingers, name_of(GESTURES, xx it.gesture));
         result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -517,7 +729,7 @@ native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         put(*p, "inhibit-idle", optional(jl, name_of(INHIBIT_IDLE, xx it.inhibit_idle)));
         result = jl_cons(jl, finish(*p), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 // In the order they are tried: the first whose name is part of an output's wins.
@@ -558,7 +770,7 @@ native_monitor_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         put(*p, "icc",           optional(jl, it.icc));
         result = jl_cons(jl, finish(*p), result);
     }
-    return result;
+    return list_of(jl, result);
 }
 
 modeline_text :: (jl: *Jl, m: Modeline) -> *Jl_Object {
@@ -626,7 +838,7 @@ real :: (jl: *Jl, value: float64) -> *Jl_Object {
 tag_list :: (jl: *Jl, mask: u32) -> *Jl_Object {
     result := jl_nil(jl);
     for < 0..MAX_TAGS - 1  if mask & (1 << cast(u32) it)  result = jl_cons(jl, jl_number(jl, xx (it + 1)), result);
-    return result;
+    return list_of(jl, result);
 }
 
 // Back from the premultiplied alpha the scene wants.

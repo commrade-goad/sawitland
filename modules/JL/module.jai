@@ -86,6 +86,9 @@ Jl :: struct {
     symbols:     Table(string, *Jl_Object);
     macro_cache: Table(*Jl_Object, Macro_Cache_Entry);
     nil_object:  Jl_Object;
+    // Also nil to JL code. A host that serializes can tell them apart.
+    false_object: Jl_Object;
+    empty_object: Jl_Object;
     true_symbol: *Jl_Object;
     sym_quote:            *Jl_Object;
     sym_quasiquote:       *Jl_Object;
@@ -107,6 +110,8 @@ jl_init :: (jl: *Jl) {
     jl.symbols.allocator     = jl.allocator;
     jl.macro_cache.allocator = jl.allocator;
     jl.nil_object.marked     = true;
+    jl.false_object.marked   = true;
+    jl.empty_object.marked   = true;
 
     jl.true_symbol = jl_symbol(jl, "t");
     jl_set(jl, jl.true_symbol, jl.true_symbol);
@@ -151,7 +156,20 @@ jl_is_nil :: (object: *Jl_Object) -> bool {
 }
 
 jl_bool :: (jl: *Jl, value: bool) -> *Jl_Object {
-    return ifx value then jl.true_symbol else jl_nil(jl);
+    return ifx value then jl.true_symbol else *jl.false_object;
+}
+
+jl_is_false :: (jl: *Jl, object: *Jl_Object) -> bool {
+    return object == *jl.false_object;
+}
+
+// nil that stands for a list with nothing in it.
+jl_empty_list :: (jl: *Jl) -> *Jl_Object {
+    return *jl.empty_object;
+}
+
+jl_is_empty_list :: (jl: *Jl, object: *Jl_Object) -> bool {
+    return object == *jl.empty_object;
 }
 
 jl_cons :: (jl: *Jl, car: *Jl_Object, cdr: *Jl_Object) -> *Jl_Object {

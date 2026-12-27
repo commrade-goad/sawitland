@@ -172,12 +172,32 @@ value, and `nil` means off or not there:
 
     (session)        lock, displays, socket, focus, cursor, keyboard layouts
     (outputs)        identity, geometry, modes, scale, color, mirroring, tags, layout
+    (tags)           per monitor and tag: id, output, active, focused, occupied, urgent, windows
     (views)          identity, X11 or xdg, process, tags, state, geometry
     (focused)        the focused view, as in (views)
     (layers)         bars, wallpapers, launchers
     (inputs)         real keyboards, pointers, touchscreens and tablets, with libinput settings
     (binds) (mouse-binds) (scroll-binds) (gestures)
     (rules) (monitor-rules)
+
+`(outputs)`, `(views)` and `(tags)` can be narrowed. A string names a monitor, `"focused"` the
+focused one and `""` all of them:
+
+    mandor-jaluk "(tags \"eDP-1\")"
+    mandor-jaluk "(tags \"focused\" 'active 'occupied)"   # tags that are either
+    mandor-jaluk "(tags 'merged 'occupied)"                # one entry per tag over all monitors
+    mandor-jaluk "(views \"focused\" 3)"                   # windows with tag 3 there
+    mandor-jaluk "(views 'visible)"
+
+`-j` (`--json`) gives the value as JSON, and with `--subscribe` it is printed again only when
+it changes. That is all a bar needs:
+
+    mandor-jaluk -j --subscribe tags "(tags 'merged 'active 'occupied)"
+
+For scripts there are `map`, `filter`, `find`, `each`, `count`, `has`, `join`, `reverse` and
+`field`:
+
+    mandor-jaluk "(map (views) (fn (v) (field v 'title)))"
 
 The full set of keys is in `src/ipc_query.jai`.
 
