@@ -2,7 +2,7 @@
 ; Every setting and binding is here, at its default.
 ;
 ; JL in short: (= name value) assigns, t is true, nil is false, (is a b) compares.
-; A color is 0xRRGGBBAA.
+; A color is 0xRRGGBBAA, or "RRGGBB" / "#RRGGBBAA" as a string.
 
 ; Start from nothing: what is bound below is all there is, number keys included.
 (unbind-all)

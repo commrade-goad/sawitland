@@ -707,13 +707,28 @@ choice :: (jl: *Jl, object: *Jl_Object, table: [] Named) -> int {
     return table[0].value;
 }
 
-// 0xRRGGBBAA, as in (set 'border-focused 0x5b8cccff).
+// 0xRRGGBBAA, as in (set 'border-focused 0x5b8cccff), or "5b8ccc" with an optional "#"
+// and alpha, so that the same string can also go into a command.
 color :: (jl: *Jl, object: *Jl_Object) -> [4] float {
-    value := cast(u32) number(jl, object, 0, 0xffff_ffff);
+    value: u32;
+    if object.type == .STRING  value = hex_color(jl, object.text);
+    else                       value = cast(u32) number(jl, object, 0, 0xffff_ffff);
     alpha := cast(float) (value & 0xff) / 255;
     result: [4] float;
     // The scene wants premultiplied alpha.
     for 0..2  result[it] = cast(float) ((value >> cast(u32) (24 - 8*it)) & 0xff) / 255 * alpha;
     result[3] = alpha;
     return result;
+}
+
+hex_color :: (jl: *Jl, text: string) -> u32 {
+    digits := text;
+    if begins_with(digits, "#")  advance(*digits);
+    value, ok, rest := string_to_int(digits, base = 16);
+    if !ok || rest.count || (digits.count != 6 && digits.count != 8) || digits[0] == #char "-" || digits[0] == #char "+" {
+        jl_fail(jl, "a color is \"RRGGBB\" or \"RRGGBBAA\", not \"%\"", text);
+        return 0;
+    }
+    if digits.count == 6  return cast(u32) (value << 8 | 0xff);
+    return cast(u32) value;
 }
