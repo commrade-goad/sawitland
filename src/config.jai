@@ -1,4 +1,4 @@
-// Settings and their defaults. ~/.config/sawitland/config.jl changes them while sawitland runs,
+// Settings and their defaults. ~/.config/sawitland/config.jlisp changes them while sawitland runs,
 // see config_lisp.jai; nothing here has to be edited for that.
 
 TAG_COUNT :: 9;

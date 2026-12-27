@@ -1,4 +1,4 @@
-// pointer-gestures: swipes and pinches go to the application, unless config.jl binds
+// pointer-gestures: swipes and pinches go to the application, unless config.jlisp binds
 // that number of fingers, in which case sawitland keeps the whole gesture.
 
 Gesture :: enum { LEFT; RIGHT; UP; DOWN; IN; OUT; }  // IN and OUT are pinches.

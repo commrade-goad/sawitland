@@ -1,4 +1,4 @@
-// Loads config.jl at startup and again whenever it, or a file it requires, changes.
+// Loads config.jlisp at startup and again whenever it, or a file it requires, changes.
 // A file with a mistake in it is reported and the running settings are kept.
 
 RELOAD_DELAY_MS :: cast(s32) 100;  // Lets an editor finish saving.
@@ -11,11 +11,11 @@ config_init :: (override: string) {
     } else {
         base := environment("XDG_CONFIG_HOME");
         if !base  base = tprint("%/.config", environment("HOME"));
-        config_path = sprint("%/sawitland/config.jl", base);
+        config_path = sprint("%/sawitland/config.jlisp", base);
     }
 
     watch_init(*watch);
-    if watch.fd < 0  log_error("No inotify, config.jl will not be reloaded.");
+    if watch.fd < 0  log_error("No inotify, config.jlisp will not be reloaded.");
 
     config = default_config();
     loaded := default_config();
@@ -61,7 +61,7 @@ reload :: () {
     run_execs();
 }
 
-// Runs what config.jl asked for with (exec ...) and (exec-once ...).
+// Runs what config.jlisp asked for with (exec ...) and (exec-once ...).
 run_execs :: () {
     for config.execs {
         if it.once {

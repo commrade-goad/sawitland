@@ -195,7 +195,7 @@ load_file :: (jl: *Jl, loader: *Loader, path: string) {
     if jl.failed && !loader.error_file  loader.error_file = copy_string(path,, temp);
 }
 
-// (require "keys.jl"): relative to the requiring file; "~/" is the home directory.
+// (require "keys.jlisp"): relative to the requiring file; "~/" is the home directory.
 native_require :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     loader := cast(*Loader) data;
     name := jl_to_string(jl, jl_next_arg(jl, *args));

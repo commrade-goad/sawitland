@@ -200,7 +200,7 @@ native_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (set 'gap 0): as in config.jl, until that is next loaded.
+// (set 'gap 0): as in config.jlisp, until that is next loaded.
 native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     old := config;  // Shares its lists, which `set` does not touch.
     config_set_running(jl, args);
