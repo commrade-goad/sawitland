@@ -11,8 +11,6 @@ Gesture_Binding :: struct {
     argument: Argument;
 }
 
-SWIPE_DISTANCE :: 50.0;  // Shorter swipes do nothing.
-
 gestures_init :: () {
     manager = wlr_pointer_gestures_v1_create(server.display);
     cursor := server.cursor;
@@ -93,7 +91,7 @@ on_swipe_end :: (_: *Server, data: *void) {
         return;
     }
     taken_swipe = false;
-    if event.cancelled || max(abs(moved_x), abs(moved_y)) < SWIPE_DISTANCE  return;
+    if event.cancelled  return;
     if abs(moved_x) > abs(moved_y)  run(ifx moved_x < 0 then Gesture.LEFT else .RIGHT);
     else                            run(ifx moved_y < 0 then Gesture.UP   else .DOWN);
 }
@@ -125,8 +123,8 @@ on_pinch_end :: (_: *Server, data: *void) {
     }
     taken_pinch = false;
     if event.cancelled  return;
-    if      pinch_scale < 0.8   run(.IN);
-    else if pinch_scale > 1.25  run(.OUT);
+    if      pinch_scale < 0.9   run(.IN);
+    else if pinch_scale > 1.1   run(.OUT);
 }
 
 on_hold_begin :: (_: *Server, data: *void) {
