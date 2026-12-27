@@ -367,7 +367,7 @@ on_axis :: (_: *Server, data: *void) {
     idle_activity();
 
     // A delta of 0 ends a touchpad scroll and has no direction.
-    if event.delta != 0 && !server.locked {
+    if event.delta != 0 && !server.locked && !server.seat.pointer_state.button_count && server.grab.mode == .NONE {
         direction: Scroll;
         if event.orientation == .VERTICAL_SCROLL  direction = ifx event.delta > 0 then Scroll.DOWN  else Scroll.UP;
         else                                      direction = ifx event.delta > 0 then Scroll.RIGHT else Scroll.LEFT;
