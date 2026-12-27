@@ -276,6 +276,7 @@ describe_view :: (jl: *Jl, view: *View) -> *Jl_Object {
     put(*p, "focus-order",   focus_order);
     put(*p, "floating",      view.floating);
     put(*p, "fullscreen",    view.fullscreen);
+    put(*p, "inhibit-idle",  optional(jl, name_of(INHIBIT_IDLE, xx view.inhibit_idle)));
     put(*p, "urgent",        view.urgent);
     put(*p, "wants-tearing", hint == xx wp_tearing_control_v1_presentation_hint.ASYNC);
     put_rect(*p, view.rect);
