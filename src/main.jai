@@ -1,3 +1,25 @@
+VERSION :: "0.0.1";
+
+main :: () {
+    startup_command, config_file: string;
+    args := get_command_line_arguments();
+    for 1..args.count-1 {
+        if args[it] == "-s" && it+1 < args.count  startup_command = args[it+1];
+        if args[it] == "-c" && it+1 < args.count  config_file = args[it+1];
+    }
+
+    wlr_log_init(.INFO, null);
+    callback_context = context;
+    config_init(config_file);
+
+    if !server_init() {
+        log_error("Failed to set up the compositor.");
+        exit(1);
+    }
+    server_run(startup_command);
+    server_finish();
+}
+
 #import "Basic";
 #import "Math";
 #import "String";
@@ -43,23 +65,3 @@ Posix :: #import "POSIX";
 #load "status.jai";
 #load "ipc.jai";
 #load "ipc_query.jai";
-
-main :: () {
-    startup_command, config_file: string;
-    args := get_command_line_arguments();
-    for 1..args.count-1 {
-        if args[it] == "-s" && it+1 < args.count  startup_command = args[it+1];
-        if args[it] == "-c" && it+1 < args.count  config_file = args[it+1];
-    }
-
-    wlr_log_init(.INFO, null);
-    callback_context = context;
-    config_init(config_file);
-
-    if !server_init() {
-        log_error("Failed to set up the compositor.");
-        exit(1);
-    }
-    server_run(startup_command);
-    server_finish();
-}

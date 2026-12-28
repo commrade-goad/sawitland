@@ -112,6 +112,8 @@ interpreter_init :: () {
     };
     jl_init(jl);
 
+    jl_define(jl, "version", native_version); // define the current sawitland version
+
     for ACTIONS {
         if it.for_mouse  continue;
         // An idle timer has to reach the monitors behind the lock screen too.
@@ -246,6 +248,10 @@ native_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if server.locked  jl_fail(jl, "the session is locked");
     else              config_run_action(jl, cast(*Jl_Object) data, args);
     return jl_nil(jl);
+}
+
+native_version :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    return jl_string(jl, VERSION);
 }
 
 native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
