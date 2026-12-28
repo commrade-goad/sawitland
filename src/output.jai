@@ -113,12 +113,29 @@ enable_output :: (wlr: *wlr_output) -> bool {
         // A mode the monitor refuses must not leave the screen black.
         if !(set_rule_mode(*state, wlr, rule) && wlr_output_test_state(wlr, *state)) && preferred {
             wlr_output_state_set_mode(*state, preferred);
+            if !wlr_output_test_state(wlr, *state)  set_working_mode(*state, wlr, preferred);
         }
     }
     if found && rule.adaptive_sync  set_adaptive_sync(*state, wlr, true);
     committed := wlr_output_commit_state(wlr, *state);
     wlr_output_state_finish(*state);
     return committed;
+}
+
+// As sway does when the preferred mode is refused, for one over a slow cable or dock, say:
+// the first that works, else the preferred one stays.
+set_working_mode :: (state: *wlr_output_state, wlr: *wlr_output, preferred: *wlr_output_mode) {
+    // wl_list_for_each is a C macro.
+    probe: wlr_output_mode = ---;
+    link_offset := cast(*u8) *probe.link - cast(*u8) *probe;
+    link := wlr.modes.next;
+    while link != *wlr.modes {
+        mode := cast(*wlr_output_mode) (cast(*u8) link - link_offset);
+        link = link.next;
+        wlr_output_state_set_mode(state, mode);
+        if wlr_output_test_state(wlr, state)  return;
+    }
+    wlr_output_state_set_mode(state, preferred);
 }
 
 // The first matching rule, with what it leaves open filled in.

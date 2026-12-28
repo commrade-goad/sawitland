@@ -283,6 +283,7 @@ replace_renderer :: () {
     listen(*server.renderer_lost, *server.renderer.events.lost, *server, on_renderer_lost);
     wlr_compositor_set_renderer(server.compositor, server.renderer);
     for server.outputs  wlr_output_init_render(it.wlr, server.allocator, server.renderer);
+    reset_captures();
 
     wlr_allocator_destroy(old_allocator);
     wlr_renderer_destroy(old_renderer);

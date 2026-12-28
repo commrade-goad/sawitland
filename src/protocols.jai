@@ -43,12 +43,7 @@ foreign_toplevel_create :: (view: *View) {
     state := toplevel_state(view);
     view.foreign = wlr_ext_foreign_toplevel_handle_v1_create(toplevel_list, *state);
     view.foreign.data = view;
-
-    view.capture_scene = wlr_scene_create();
-    view.capture_scene.restack_xwayland_surfaces = false;  // Only the real scene orders X11 windows.
-    root := *view.capture_scene.tree;
-    if view.x11  view.capture_surface = wlr_scene_subsurface_tree_create(root, view.x11.surface);
-    else         view.capture_surface = wlr_scene_xdg_surface_create(root, view.toplevel.base);
+    create_capture_scene(view);
 }
 
 foreign_toplevel_update :: (view: *View) {
@@ -61,12 +56,18 @@ foreign_toplevel_destroy :: (view: *View) {
     if !view.foreign  return;
     wlr_ext_foreign_toplevel_handle_v1_destroy(view.foreign);
     view.foreign = null;
+    destroy_capture_scene(view);
+}
 
-    // The capture source goes with its scene.
-    wlr_scene_node_destroy(*view.capture_scene.tree.node);
-    view.capture_scene   = null;
-    view.capture_surface = null;
-    view.capture_source  = null;
+// A capture source keeps the renderer it was made with and can't be given another, so
+// after a GPU reset they are dropped. Whoever was watching is told, and can ask again.
+reset_captures :: () {
+    for server.views {
+        if !it.capture_source  continue;
+        destroy_capture_scene(it);
+        create_capture_scene(it);
+    }
+    transaction_schedule();  // Clips the new copies.
 }
 
 being_captured :: (view: *View) -> bool {
@@ -162,6 +163,22 @@ filter_global :: (client: *wl_client, global: *wl_global, data: *void) -> bool #
 
 toplevel_list: *wlr_ext_foreign_toplevel_list_v1;
 request_activate, request_shape, new_virtual_pointer, capture_request: Listener;
+
+create_capture_scene :: (view: *View) {
+    view.capture_scene = wlr_scene_create();
+    view.capture_scene.restack_xwayland_surfaces = false;  // Only the real scene orders X11 windows.
+    root := *view.capture_scene.tree;
+    if view.x11  view.capture_surface = wlr_scene_subsurface_tree_create(root, view.x11.surface);
+    else         view.capture_surface = wlr_scene_xdg_surface_create(root, view.toplevel.base);
+}
+
+// The capture source goes with its scene.
+destroy_capture_scene :: (view: *View) {
+    wlr_scene_node_destroy(*view.capture_scene.tree.node);
+    view.capture_scene   = null;
+    view.capture_surface = null;
+    view.capture_source  = null;
+}
 
 toplevel_state :: (view: *View) -> wlr_ext_foreign_toplevel_handle_v1_state {
     state: wlr_ext_foreign_toplevel_handle_v1_state;
