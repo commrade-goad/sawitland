@@ -10,7 +10,7 @@ usage: mandor-jaluk [-s socket] [-j] [code...]
 
   mandor-jaluk '(outputs)'
   mandor-jaluk -j '(tags)'        -j, --json: the value of the code as JSON
-  mandor-jaluk "(set 'gap 0)"
+  mandor-jaluk "(set :gap 0)"
   mandor-jaluk --subscribe status,reload              stream event names
   mandor-jaluk --subscribe status,reload '(tags)'     run now and on each event
   mandor-jaluk --subscribe all - < script.jl          same, reading code from stdin

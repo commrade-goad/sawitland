@@ -269,7 +269,7 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
     if !jl.failed  array_add(*c.execs, .{keep(c, command), once});
 }
 
-// (set 'gap 10)
+// (set :gap 10)
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     loader := cast(*Loader) data;
     name  := jl_to_key(jl, jl_next_arg(jl, *args));
@@ -299,7 +299,7 @@ set_setting :: (jl: *Jl, c: *Config, name: string, value: *Jl_Object) {
         case "fullscreen-color";  c.fullscreen_color = color(jl, value);
         case "locked-color";      c.locked_color     = color(jl, value);
 
-        // The same as (input "touch" 'map-to-output ...).
+        // The same as (input "touch" :map-to-output ...).
         case "touch-output";  set_input_rule(jl, c, "touch",  "map-to-output", value);
         case "tablet-output"; set_input_rule(jl, c, "tablet", "map-to-output", value);
         case "xkb-rules";    c.xkb_rules   = keep(c, jl_to_string(jl, value));
@@ -343,7 +343,7 @@ set_pointer_setting :: (jl: *Jl, p: *Pointer_Settings, name: string, value: *Jl_
     return true;
 }
 
-// (input "touchpad" 'natural-scroll t 'accel-speed 0.1), after sway's input blocks.
+// (input "touchpad" :natural-scroll t :accel-speed 0.1), after sway's input blocks.
 // The target is "keyboard", "touchpad", "mouse", "tablet", "touch", "" for every device,
 // or one device's name or identifier as (inputs) shows it.
 native_input :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -417,7 +417,7 @@ native_input_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (bind "Mod+Shift+Return" 'zoom), (bind "Mod+p" 'spawn "tmenu_run"). Replaces the same keys.
+// (bind "Mod+Shift+Return" :zoom), (bind "Mod+p" :spawn "tmenu_run"). Replaces the same keys.
 native_bind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     mods, key := combo(jl, jl_next_arg(jl, *args));
@@ -430,7 +430,7 @@ native_bind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (bind-locked "XF86AudioMute" 'spawn "..."): also works on the lock screen. Only for
+// (bind-locked "XF86AudioMute" :spawn "..."): also works on the lock screen. Only for
 // spawn and dpms, so that nobody can move windows about behind the lock.
 native_bind_locked :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
@@ -465,7 +465,7 @@ native_unbind_all :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (mouse "Mod+Left" 'move)
+// (mouse "Mod+Left" :move)
 native_mouse :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     mods, name := combo(jl, jl_next_arg(jl, *args));
@@ -483,7 +483,7 @@ native_mouse :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (scroll "Mod+Up" 'spawn "volume up")
+// (scroll "Mod+Up" :spawn "volume up")
 native_scroll :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     mods, name := combo(jl, jl_next_arg(jl, *args));
@@ -502,7 +502,7 @@ native_scroll :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (gesture "3+Left" 'view-step 1), (gesture "Mod+4+In" 'close): modifiers, fingers, direction.
+// (gesture "3+Left" :view-step 1), (gesture "Mod+4+In" :close): modifiers, fingers, direction.
 native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     text := to_lower_copy(jl_to_string(jl, jl_next_arg(jl, *args)),, temp);
@@ -532,7 +532,7 @@ native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (rule 'app-id "Gimp" 'floating t 'tag 9 'output 1 'inhibit-idle "fullscreen" 'border-width 0)
+// (rule :app-id "Gimp" :floating t :tag 9 :output 1 :inhibit-idle "fullscreen" :border-width 0)
 native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     rule: Rule;
@@ -556,7 +556,7 @@ native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (monitor 'name "DP-1" 'scale 2 'x 1920 'y 0)
+// (monitor :name "DP-1" :scale 2 :x 1920 :y 0)
 native_monitor :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     rule := parse_monitor(jl, c, args, .{});
@@ -747,7 +747,7 @@ numbers :: (jl: *Jl, list: *Jl_Object, values: [] float64, low: float64, high: f
     return rest;
 }
 
-// '(x1 y1 x2 y2) or '(x1 y1 x2 y2 mm). nil is the whole tablet.
+// [x1 y1 x2 y2] or [x1 y1 x2 y2 :mm]. nil is the whole tablet.
 tablet_region :: (jl: *Jl, object: *Jl_Object) -> Tablet_Region {
     if jl_is_nil(object)  return .{};
     v: [4] float64;
@@ -764,7 +764,7 @@ tablet_region :: (jl: *Jl, object: *Jl_Object) -> Tablet_Region {
     return .{v[0], v[1], v[2], v[3], mm, true};
 }
 
-// '(x y width height) in the layout. nil is no region.
+// [x y width height] in the layout. nil is no region.
 layout_box :: (jl: *Jl, object: *Jl_Object) -> wlr_box {
     if jl_is_nil(object)  return .{};
     v: [4] float64;
@@ -813,7 +813,7 @@ choice :: (jl: *Jl, object: *Jl_Object, table: [] Named) -> int {
     return table[0].value;
 }
 
-// 0xRRGGBBAA, as in (set 'border-focused 0x5b8cccff), or "5b8ccc" with an optional "#"
+// 0xRRGGBBAA, as in (set :border-focused 0x5b8cccff), or "5b8ccc" with an optional "#"
 // and alpha, so that the same string can also go into a command.
 color :: (jl: *Jl, object: *Jl_Object) -> [4] float {
     value: u32;

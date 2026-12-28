@@ -33,7 +33,7 @@ SETTINGS := string.[
     "keyboard", "touchpad", "mouse", "tablet", "touch", "input",
 ];
 
-// (get 'gap), or (get) for all of them. (get 'input "name") is what one device was told.
+// (get :gap), or (get) for all of them. (get :input "name") is what one device was told.
 // Colors are 0xRRGGBBAA numbers, as `set` takes them.
 native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if jl_is_nil(args) {
@@ -48,11 +48,28 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         return ifx jl.failed then jl_nil(jl) else input_rules(jl, target);
     }
     value := setting(jl, name);
+    if !value  value = pointer_value(jl, name);
     if !value  jl_fail(jl, "cannot get '%'", name);
     return ifx value then value else jl_nil(jl);
 }
 
-// Null for a name that is not a setting.
+// The pointer names `set` takes, which the two kinds can disagree on. Null for others.
+pointer_value :: (jl: *Jl, name: string) -> *Jl_Object {
+    touchpad := pointer_settings(jl, *config.touchpad);
+    mouse    := pointer_settings(jl, *config.mouse);
+    while touchpad.type == .PAIR {
+        if jl_to_key(jl, touchpad.pair.car) == name {
+            p := plist(jl);
+            put(*p, "touchpad", jl_car(jl, touchpad.pair.cdr));
+            put(*p, "mouse",    jl_car(jl, mouse.pair.cdr));
+            return finish(*p);
+        }
+        touchpad = jl_cdr(jl, touchpad.pair.cdr);
+        mouse    = jl_cdr(jl, mouse.pair.cdr);
+    }
+    return null;
+}
+
 pointer_settings :: (jl: *Jl, s: *Pointer_Settings) -> *Jl_Object {
     p := plist(jl);
     put(*p, "tap-to-click",         s.tap_to_click);
@@ -284,7 +301,7 @@ Tag_State :: struct {
     windows: int;
 }
 
-// (tags), (tags "eDP-1" 'active), ... Every tag up to tag-count, and any beyond it with a
+// (tags), (tags "eDP-1" :active), ... Every tag up to tag-count, and any beyond it with a
 // window. Flags other than 'merged keep the tags that are any of them.
 native_tags :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     filter := parse_filter(jl, args, TAG_FLAGS);
@@ -506,7 +523,7 @@ describe_output :: (jl: *Jl, output: *Output) -> *Jl_Object {
     return finish(*p);
 }
 
-// (views "focused" 3), (views 'visible): see Filter.
+// (views "focused" 3), (views :visible): see Filter.
 native_views :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     filter := parse_filter(jl, args, .["visible"], takes_tag = true);
     result := jl_nil(jl);

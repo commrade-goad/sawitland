@@ -116,8 +116,11 @@ apply_config :: (old: *Config) {
 
         mode_changed := was.width != now.width || was.height != now.height || was.refresh != now.refresh ||
                         was.custom_mode != now.custom_mode || memcmp(*was.modeline, *now.modeline, size_of(Modeline)) != 0;
-        if (was.scale != now.scale || was.transform != now.transform || was.subpixel != now.subpixel || mode_changed) &&
-           output.wlr.enabled {
+        changed := was.scale != now.scale || was.transform != now.transform || was.subpixel != now.subpixel || mode_changed;
+        if !output.wlr.enabled {
+            // enable_output does it then.
+            output.rule_stale ||= changed || was.adaptive_sync != now.adaptive_sync;
+        } else if changed {
             state: wlr_output_state;
             wlr_output_state_init(*state);
             wlr_output_state_set_scale(*state, now.scale);

@@ -40,6 +40,7 @@ Output :: struct {
     layer_surfaces: [..] *Layer_Surface;
     lock_surface:   *wlr_session_lock_surface_v1;
     asleep:            bool;  // Turned off by output power management, but still in the layout.
+    rule_stale:        bool;  // Its monitor rule changed while it was off.
     power_off_timer:   *wl_event_source;
     power_off_pending: bool;
     mirror:            Mirror;
@@ -103,14 +104,16 @@ enable_output :: (wlr: *wlr_output) -> bool {
     state: wlr_output_state;
     wlr_output_state_init(*state);
     found, rule := monitor_rule(*config, wlr);
-    if found {
+    output := cast(*Output) wlr.data;  // Null the first time.
+    stale  := output && output.rule_stale;
+    if found || stale {
         wlr_output_state_set_scale(*state, rule.scale);
         wlr_output_state_set_transform(*state, rule.transform);
         if rule.subpixel != .UNKNOWN  wlr_output_state_set_subpixel(*state, rule.subpixel);
     }
     wlr_output_state_set_enabled(*state, true);
-    // Only when there is no mode yet, so that waking keeps the one in use.
-    if !wlr.current_mode {
+    // Waking keeps the mode in use, unless the rule changed meanwhile.
+    if !wlr.current_mode || stale {
         preferred := wlr_output_preferred_mode(wlr);
         // A mode the monitor refuses must not leave the screen black.
         if !(set_rule_mode(*state, wlr, rule) && wlr_output_test_state(wlr, *state)) && preferred {
@@ -118,9 +121,10 @@ enable_output :: (wlr: *wlr_output) -> bool {
             if !wlr_output_test_state(wlr, *state)  set_working_mode(*state, wlr, preferred);
         }
     }
-    if found && rule.adaptive_sync  set_adaptive_sync(*state, wlr, true);
+    if stale || (found && rule.adaptive_sync)  set_adaptive_sync(*state, wlr, rule.adaptive_sync);
     committed := wlr_output_commit_state(wlr, *state);
     wlr_output_state_finish(*state);
+    if committed && output  output.rule_stale = false;
     return committed;
 }
 
@@ -416,6 +420,7 @@ finish_output_power :: (output: *Output, on: bool) {
     } else {
         on_layout_change(*server, null);
     }
+    if on  apply_hdr(output);
 }
 
 any_seat_key_held :: () -> bool {

@@ -714,7 +714,7 @@ native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// (set 'gap 0): as in config.jlisp, until that is next loaded.
+// (set :gap 0): as in config.jlisp, until that is next loaded.
 native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     config_set_running(jl, args);
     return jl_nil(jl);
