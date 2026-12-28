@@ -62,6 +62,7 @@ Server :: struct {
     status_idle: *wl_event_source;
     compositor:    *wlr_compositor;
     renderer_lost, backend_destroy: Listener;
+    renderer_recreate: *wl_event_source;
     locked:        bool;  // A session lock is in place, see lock.jai.
     ghosts: [..] *wlr_scene_node;  // Snapshots of closed views, until the next apply.
 }
@@ -238,9 +239,10 @@ server_finish :: () {
     cursor = null;
     unlisten(*backend_destroy);
     if backend  wlr_backend_destroy(backend);
+    // After the outputs, which own nodes, and before the renderer their textures came from.
+    wlr_scene_node_destroy(*scene.tree.node);
     wlr_allocator_destroy(allocator);
     wlr_renderer_destroy(renderer);
-    wlr_scene_node_destroy(*scene.tree.node);
     wl_display_destroy(display);
 }
 
@@ -253,8 +255,22 @@ on_backend_destroy :: (_: *Server, _: *void) {
     quit(Argument.{});
 }
 
-// The GPU reset, which loses everything the renderer held.
+// The GPU reset, which loses everything the renderer held. The renderer is still emitting
+// the signal here, so it can only be replaced afterwards.
 on_renderer_lost :: (_: *Server, _: *void) {
+    if !server.renderer_recreate {
+        server.renderer_recreate = wl_event_loop_add_idle(server.event_loop, recreate_renderer, null);
+    }
+}
+
+recreate_renderer :: (_: *void) #c_call {
+    push_context callback_context {
+        replace_renderer();
+    }
+}
+
+replace_renderer :: () {
+    server.renderer_recreate = null;  // Idle sources remove themselves once they have run.
     old_renderer  := server.renderer;
     old_allocator := server.allocator;
 

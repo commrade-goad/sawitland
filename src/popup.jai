@@ -1,6 +1,7 @@
 Popup :: struct {
     wlr:  *wlr_xdg_popup;
-    commit, destroy: Listener;
+    tree: *wlr_scene_tree;
+    commit, reposition, destroy: Listener;
 }
 
 // Covers popups of windows, of layer surfaces and of other popups. A layer surface's popup has
@@ -28,12 +29,18 @@ on_popup_commit :: (popup: *Popup, _: *void) {
     unconstrain_popup(wlr, tree);
     wlr_xdg_surface_schedule_configure(wlr.base);
 
-    // Nothing else to do with it: the scene follows the popup from here.
-    on_popup_destroy(popup, null);
+    popup.tree = tree;
+    unlisten(*popup.commit);
+    listen(*popup.reposition, *wlr.events.reposition, popup, on_popup_reposition);
+}
+
+// Menus that follow what they belong to ask to be placed again. wlroots sends the configure.
+on_popup_reposition :: (popup: *Popup, _: *void) {
+    unconstrain_popup(popup.wlr, popup.tree);
 }
 
 on_popup_destroy :: (popup: *Popup, _: *void) {
-    unlisten(*popup.commit, *popup.destroy);
+    unlisten(*popup.commit, *popup.reposition, *popup.destroy);
     free(popup);
 }
 

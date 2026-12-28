@@ -54,6 +54,12 @@ focus_top :: () {
     print_status();
 }
 
+is_x11_menu :: (surface: *wlr_surface) -> bool {
+    if !surface  return false;
+    x11 := wlr_xwayland_surface_try_from_wlr_surface(surface);
+    return x11 != null && x11.override_redirect;
+}
+
 // Takes the keyboard away from whatever has it.
 unfocus :: () {
     previous := server.seat.keyboard_state.focused_surface;
@@ -85,7 +91,13 @@ send_keyboard_enter :: (surface: *wlr_surface) {
 deactivate :: (surface: *wlr_surface) {
     x11 := wlr_xwayland_surface_try_from_wlr_surface(surface);
     if x11 {
-        wlr_xwayland_surface_activate(x11, false);
+        if x11.override_redirect {
+            // X never counts a menu as focused, so it is the window under it that has to
+            // lose focus. Only the one that has it is affected.
+            for server.views  if it.x11  wlr_xwayland_surface_activate(it.x11, false);
+        } else {
+            wlr_xwayland_surface_activate(x11, false);
+        }
         return;
     }
     toplevel := wlr_xdg_toplevel_try_from_wlr_surface(surface);

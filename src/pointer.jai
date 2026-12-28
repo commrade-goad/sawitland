@@ -235,7 +235,11 @@ process_motion :: (time: u32) {
         surface, owner = hit_test(cursor.x, cursor.y, *sx, *sy);
     }
 
-    if config.sloppy_focus && time && owner && owner.kind == .VIEW  focus_view(cast(*View) owner);
+    if config.sloppy_focus && time && owner && owner.kind == .VIEW {
+        view := cast(*View) owner;
+        // Not to take the keyboard from an X11 menu while over the window it belongs to.
+        if view != focused_view() || !is_x11_menu(server.seat.keyboard_state.focused_surface)  focus_view(view);
+    }
 
     if surface {
         wlr_seat_pointer_notify_enter(server.seat, surface, sx, sy);
@@ -297,6 +301,9 @@ handle_button :: (time: u32, button: u32, state: type_of(wlr_pointer_button_even
             if layer.wlr.current.keyboard_interactive != .NONE  focus_layer(layer);
         } else if owner && owner.kind == .VIEW {
             focus_view(cast(*View) owner);
+        } else if owner && owner.kind == .UNMANAGED {
+            x11 := (cast(*View) owner).x11;
+            if wlr_xwayland_surface_override_redirect_wants_focus(x11)  send_keyboard_enter(x11.surface);
         }
 
         keyboard := wlr_seat_get_keyboard(server.seat);

@@ -88,7 +88,15 @@ update_text_input_focus :: () {
             surface = relay.focused_surface;
         }
         if input.focused_surface == surface  continue;
-        if input.focused_surface  wlr_text_input_v3_send_leave(input);
+        if input.focused_surface {
+            wlr_text_input_v3_send_leave(input);
+            // Another surface of the same client must not inherit what was half typed.
+            if relay.active == it && relay.input_method {
+                wlr_input_method_v2_send_deactivate(relay.input_method);
+                wlr_input_method_v2_send_done(relay.input_method);
+                relay.active = null;
+            }
+        }
         if surface                wlr_text_input_v3_send_enter(input, surface);
     }
 }
@@ -205,7 +213,8 @@ on_input_method_destroy :: (_: *Relay, _: *void) {
 
 on_grab_keyboard :: (_: *Relay, data: *void) {
     grab := cast(*wlr_input_method_keyboard_grab_v2) data;
-    wlr_input_method_keyboard_grab_v2_set_keyboard(grab, server.group_keyboard.wlr);
+    keyboard := wlr_seat_get_keyboard(server.seat);
+    if keyboard  wlr_input_method_keyboard_grab_v2_set_keyboard(grab, keyboard);
     listen(*relay.grab_destroy, *grab.events.destroy, *relay, on_grab_destroy);
 }
 

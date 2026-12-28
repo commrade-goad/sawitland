@@ -37,8 +37,12 @@ view_close :: (view: *View) {
 }
 
 view_activate :: (view: *View, activated: bool) {
-    if view.x11  wlr_xwayland_surface_activate(view.x11, activated);
-    else         wlr_xdg_toplevel_set_activated(view.toplevel, activated);
+    if view.x11 {
+        if activated && view.x11.minimized  wlr_xwayland_surface_set_minimized(view.x11, false);
+        wlr_xwayland_surface_activate(view.x11, activated);
+    } else {
+        wlr_xdg_toplevel_set_activated(view.toplevel, activated);
+    }
 }
 
 view_tell_fullscreen :: (view: *View, fullscreen: bool) {

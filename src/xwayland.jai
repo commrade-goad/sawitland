@@ -67,6 +67,7 @@ on_new_xwayland_surface :: (_: *Server, data: *void) {
     listen(*view.request_move,       *x11.events.request_move,       view, on_request_move);
     listen(*view.request_resize,     *x11.events.request_resize,     view, on_x11_resize);
     listen(*view.request_minimize,   *x11.events.request_minimize,   view, on_x11_minimize);
+    listen(*view.request_close,      *x11.events.request_close,      view, on_x11_close);
     listen(*view.override_redirect,  *x11.events.set_override_redirect, view, on_x11_override_redirect);
 }
 
@@ -75,6 +76,11 @@ on_x11_resize :: (view: *View, data: *void) {
     if view.mapped && !view.unmanaged && !view.fullscreen && is_floating(view) {
         begin_grab(view, .RESIZE, event.edges);
     }
+}
+
+// A taskbar or pager inside X11 asking, with _NET_CLOSE_WINDOW.
+on_x11_close :: (view: *View, _: *void) {
+    if view.mapped  view_close(view);
 }
 
 // Nothing is ever hidden, but some games stall until the request is answered.
@@ -137,7 +143,15 @@ on_set_geometry :: (view: *View, _: *void) {
 }
 
 on_x11_activate :: (view: *View, _: *void) {
-    if !view.mapped || view.unmanaged  return;
+    if !view.mapped  return;
+    if view.unmanaged {
+        // Only the application that has focus may move it to its own menu.
+        focused := focused_view();
+        if !server.locked && focused && focused.x11 && focused.x11.pid == view.x11.pid {
+            send_keyboard_enter(view.x11.surface);
+        }
+        return;
+    }
     if view == focused_view()  view_activate(view, true);
     else if !(config.focus_on_activation && reveal(view))  mark_urgent(view);
 }

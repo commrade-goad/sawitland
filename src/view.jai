@@ -60,7 +60,7 @@ View :: struct {
     set_title, set_app_id: Listener;
     // X11 only.
     associate, dissociate, set_hints, set_geometry, request_activate, request_configure: Listener;
-    request_minimize, override_redirect: Listener;
+    request_minimize, request_close, override_redirect: Listener;
 }
 
 on_new_toplevel :: (_: *Server, data: *void) {
@@ -256,7 +256,7 @@ on_view_destroy :: (view: *View, _: *void) {
     unlisten(*view.set_title, *view.set_app_id);
     unlisten(*view.associate, *view.dissociate, *view.set_hints, *view.set_geometry,
              *view.request_activate, *view.request_configure);
-    unlisten(*view.request_minimize, *view.override_redirect);
+    unlisten(*view.request_minimize, *view.request_close, *view.override_redirect);
     if view.x11  view.x11.data = null;
     destroy_nodes(view);
     free(view);
@@ -555,9 +555,7 @@ x11_map_unmanaged :: (view: *View) {
     if server.locked  return;
     if wlr_xwayland_surface_override_redirect_wants_focus(view.x11) &&
        wlr_xwayland_surface_icccm_input_model(view.x11) != .NONE {
-        previous := server.seat.keyboard_state.focused_surface;
-        if previous  deactivate(previous);
-        view_activate(view, true);
+        // The window underneath stays active: many applications close a menu when it isn't.
         send_keyboard_enter(view.x11.surface);
     }
 }
@@ -566,6 +564,14 @@ x11_unmap_unmanaged :: (view: *View) {
     had_keyboard := server.seat.keyboard_state.focused_surface == view.x11.surface;
     destroy_nodes(view);
     view.kind = .VIEW;
-    if had_keyboard  focus_top();
+    if had_keyboard && !server.locked {
+        parent := view.x11.parent;
+        if parent && parent.override_redirect && parent.surface && parent.surface.mapped &&
+           wlr_xwayland_surface_override_redirect_wants_focus(parent) {
+            send_keyboard_enter(parent.surface);  // A submenu closed, its menu is next.
+        } else {
+            focus_top();
+        }
+    }
     pointer_refocus();
 }
