@@ -12,6 +12,7 @@ Key_Binding :: struct {
 }
 
 keyboards: [..] *Keyboard;
+group_settings: Keyboard_Settings;  // What the group was last set up with.
 
 keyboard_from_wlr :: (wlr: *wlr_keyboard) -> *Keyboard {
     if !wlr  return null;
@@ -46,7 +47,8 @@ keyboard_init :: () {
 
     server.keyboard_group = wlr_keyboard_group_create();
     group := *server.keyboard_group.keyboard;
-    configure_keyboard(group);
+    configure_keyboard(group, config.keyboard);
+    group_settings = config.keyboard;
     server.group_keyboard = add_keyboard(group);
     wlr_seat_set_keyboard(server.seat, group);
 
@@ -54,27 +56,23 @@ keyboard_init :: () {
     advertise_capabilities();
 }
 
-// Real keyboards and pointers, so a reload can set them up again.
-Input_Device :: struct {
-    device:  *wlr_input_device;
-    destroy: Listener;
-}
-
-input_devices: [..] *Input_Device;
-
-reconfigure_input :: (keyboard_changed: bool) {
-    if keyboard_changed  configure_keyboard(*server.keyboard_group.keyboard);
+// Keyboards set up like `config.keyboard` share one group, the others stand alone.
+reconfigure_input :: () {
+    group_changed := !same_keyboard(group_settings, config.keyboard);
     for input_devices {
-        if it.device.type == .POINTER  configure_pointer(it.device);
+        before := it.settings;
+        it.settings = device_settings(it.device);
+        if it.device.type == .POINTER  configure_pointer(it);
+        if it.device.type == .KEYBOARD && (group_changed || !same_keyboard(before.keyboard, it.settings.keyboard)) {
+            detach_keyboard(it);
+            it.rejoin = true;
+        }
     }
-}
-
-// Monitors come and go after the devices do (at startup too), so map again each time.
-map_input_to_outputs :: () {
-    if !server.cursor  return;  // Shutting down.
+    if group_changed  configure_keyboard(*server.keyboard_group.keyboard, config.keyboard);
+    group_settings = config.keyboard;
     for input_devices {
-        if it.device.type == .TOUCH   map_touch_device(it.device);
-        if it.device.type == .TABLET  map_tablet_device(it.device);
+        if it.rejoin  attach_keyboard(it);
+        it.rejoin = false;
     }
 }
 
@@ -93,29 +91,29 @@ on_input_device_destroy :: (input: *Input_Device, _: *void) {
 
 on_new_input :: (_: *Server, data: *void) {
     device := cast(*wlr_input_device) data;
+    input: *Input_Device;
     if device.type == .KEYBOARD || device.type == .POINTER || device.type == .TOUCH ||
        device.type == .TABLET || device.type == .TABLET_PAD {
-        input := New(Input_Device);
-        input.device = device;
+        input = New(Input_Device);
+        input.device   = device;
+        input.settings = device_settings(device);
         array_add(*input_devices, input);
         listen(*input.destroy, *device.events.destroy, input, on_input_device_destroy);
     }
     if device.type == {
         case .KEYBOARD;
-            wlr := wlr_keyboard_from_input_device(device);
-            group := *server.keyboard_group.keyboard;
-            wlr_keyboard_set_keymap(wlr, group.keymap);
-            wlr_keyboard_set_repeat_info(wlr, group.repeat_info.rate, group.repeat_info.delay);
-            wlr_keyboard_group_add_keyboard(server.keyboard_group, wlr);
+            attach_keyboard(input);
         case .POINTER;
-            configure_pointer(device);
+            configure_pointer(input);
             wlr_cursor_attach_input_device(server.cursor, device);
+            map_input_device(input);
         case .TOUCH;
             wlr_cursor_attach_input_device(server.cursor, device);
-            map_touch_device(device);
+            map_input_device(input);
         case .TABLET;
             wlr_cursor_attach_input_device(server.cursor, device);
             tablet_add(device);
+            map_input_device(input);
         case .TABLET_PAD;
             tablet_pad_add(device);
     }
@@ -127,14 +125,48 @@ on_new_virtual_keyboard :: (_: *Server, data: *void) {
     add_keyboard(*virtual.keyboard);
 }
 
-configure_keyboard :: (wlr: *wlr_keyboard) {
+attach_keyboard :: (input: *Input_Device) {
+    wlr := wlr_keyboard_from_input_device(input.device);
+    if same_keyboard(input.settings.keyboard, config.keyboard) {
+        group := *server.keyboard_group.keyboard;
+        wlr_keyboard_set_keymap(wlr, group.keymap);
+        wlr_keyboard_set_repeat_info(wlr, group.repeat_info.rate, group.repeat_info.delay);
+        wlr_keyboard_group_add_keyboard(server.keyboard_group, wlr);
+    } else {
+        configure_keyboard(wlr, input.settings.keyboard);
+        add_keyboard(wlr);
+    }
+}
+
+detach_keyboard :: (input: *Input_Device) {
+    wlr := wlr_keyboard_from_input_device(input.device);
+    if wlr.group {
+        wlr_keyboard_group_remove_keyboard(server.keyboard_group, wlr);
+        return;
+    }
+    keyboard := keyboard_from_wlr(wlr);
+    if !keyboard  return;
+    // Its releases would no longer be heard.
+    wlr_seat_set_keyboard(server.seat, wlr);
+    for keyboard.seat_keys  wlr_seat_keyboard_notify_key(server.seat, 0, it, xx wl_keyboard_key_state.RELEASED);
+    remove_keyboard(keyboard);
+    wlr_seat_set_keyboard(server.seat, *server.keyboard_group.keyboard);
+}
+
+same_keyboard :: (a: Keyboard_Settings, b: Keyboard_Settings) -> bool {
+    return a.xkb_rules == b.xkb_rules && a.xkb_model == b.xkb_model && a.xkb_layout == b.xkb_layout &&
+           a.xkb_variant == b.xkb_variant && a.xkb_options == b.xkb_options &&
+           a.repeat_rate == b.repeat_rate && a.repeat_delay == b.repeat_delay;
+}
+
+configure_keyboard :: (wlr: *wlr_keyboard, settings: Keyboard_Settings) {
     xkb   := xkb_context_new(.FLAGS);
     names: xkb_rule_names;
-    names.rules   = temp_c_string(config.xkb_rules);
-    names.model   = temp_c_string(config.xkb_model);
-    names.layout  = temp_c_string(config.xkb_layout);
-    names.variant = temp_c_string(config.xkb_variant);
-    names.options = temp_c_string(config.xkb_options);
+    names.rules   = temp_c_string(settings.xkb_rules);
+    names.model   = temp_c_string(settings.xkb_model);
+    names.layout  = temp_c_string(settings.xkb_layout);
+    names.variant = temp_c_string(settings.xkb_variant);
+    names.options = temp_c_string(settings.xkb_options);
     keymap := xkb_keymap_new_from_names(xkb, *names, .XKB_KEYMAP_COMPILE_NO_FLAGS);
     if !keymap {
         log_error("Bad XKB settings in the config, using the defaults.");
@@ -145,7 +177,7 @@ configure_keyboard :: (wlr: *wlr_keyboard) {
         xkb_keymap_unref(keymap);
     }
     xkb_context_unref(xkb);
-    wlr_keyboard_set_repeat_info(wlr, config.repeat_rate, config.repeat_delay);
+    wlr_keyboard_set_repeat_info(wlr, settings.repeat_rate, settings.repeat_delay);
 }
 
 add_keyboard :: (wlr: *wlr_keyboard) -> *Keyboard {

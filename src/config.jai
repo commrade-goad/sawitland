@@ -17,6 +17,19 @@ Exec :: struct {
 // Not libinput's: leaves it to the device, which for some touchpads is clickfinger.
 CLICK_DEFAULT :: cast(libinput_config_click_method) 0x7fff_ffff;
 
+// Two corners, in fractions of the tablet or in millimeters.
+Tablet_Region :: struct {
+    x1, y1, x2, y2: float64;
+    mm:  bool;
+    set: bool;
+}
+
+// The first two rows of libinput's 3x3 matrix.
+Calibration :: struct {
+    values: [6] float32;
+    set:    bool;
+}
+
 // What libinput is told, once for touchpads and once for everything else that points.
 // A device ignores what it cannot do. See (input ...) in config_lisp.jai.
 Pointer_Settings :: struct {
@@ -34,6 +47,39 @@ Pointer_Settings :: struct {
     accel_profile        := libinput_config_accel_profile.ADAPTIVE;
     accel_speed: float64 = 0;
     scroll_factor: float64 = 1;  // Scroll speed, applied by us and not by libinput.
+}
+
+// Empty takes XKB_DEFAULT_LAYOUT and friends from the environment.
+Keyboard_Settings :: struct {
+    xkb_rules, xkb_model, xkb_layout, xkb_variant, xkb_options: string;
+    repeat_rate:  s32 = 35;
+    repeat_delay: s32 = 250;
+}
+
+Tool_Mode :: enum { ABSOLUTE; RELATIVE; }
+
+// Where a pointer, touchscreen or tablet lands.
+Surface_Settings :: struct {
+    map_to_output:      string;         // "" leaves it to the device.
+    map_to_region:      wlr_box;        // In the layout, and over the output. Unset with no width.
+    map_from_region:    Tablet_Region;  // Tablets only.
+    tool_mode:          Tool_Mode;      // Tablets only.
+    calibration_matrix: Calibration;
+}
+
+// Everything a single device can be told.
+Input_Settings :: struct {
+    using pointer:  Pointer_Settings;
+    using keyboard: Keyboard_Settings;
+    using surface:  Surface_Settings;
+}
+
+// One name from (input ...) that the structs in Config do not hold. `value` has only
+// that field filled in.
+Input_Rule :: struct {
+    target: string;  // "" for every device, a type, or one device's name or identifier.
+    name:   string;
+    value:  Input_Settings;
 }
 
 Config :: struct {
@@ -57,10 +103,7 @@ Config :: struct {
     fullscreen_color: [4] float = float.[0.0, 0.0, 0.0, 1.0];
     locked_color:     [4] float = float.[0.10, 0.10, 0.10, 1.0];  // Under the lock client.
 
-    // Empty takes XKB_DEFAULT_LAYOUT and friends from the environment.
-    xkb_rules, xkb_model, xkb_layout, xkb_variant, xkb_options: string;
-    repeat_rate:  s32 = 35;
-    repeat_delay: s32 = 250;
+    using keyboard: Keyboard_Settings;
     cursor_size:  u32 = 24;
     cursor_theme: string;  // "" takes XCURSOR_THEME, or "default".
 
@@ -75,8 +118,7 @@ Config :: struct {
     buttons:       [..] Button_Binding;
     axes:          [..] Axis_Binding;
     gestures:      [..] Gesture_Binding;
-    tablet_output: string;  // Monitor a drawing tablet draws on. "" spans all of them.
-    touch_output:  string;  // Monitor the touchscreen is on. "" trusts the device.
+    inputs:        [..] Input_Rule;
 
     strings: [..] string;  // Copies owned by this config.
 }
@@ -141,4 +183,5 @@ destroy_config :: (c: *Config) {
     array_reset(*c.buttons);
     array_reset(*c.axes);
     array_reset(*c.gestures);
+    array_reset(*c.inputs);
 }

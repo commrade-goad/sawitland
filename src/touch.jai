@@ -14,18 +14,6 @@ touch_finish :: () {
     unlisten(*down, *up, *motion, *cancel, *frame);
 }
 
-// A touchscreen belongs to one monitor: the one it names, or else the one in `touch-output`.
-map_touch_device :: (device: *wlr_input_device) {
-    name := config.touch_output;
-    if !name {
-        touch := wlr_touch_from_input_device(device);
-        if touch.output_name  name = to_string(touch.output_name);
-    }
-    found: *wlr_output;
-    if name  for server.outputs  if to_string(it.wlr.name) == name  found = it.wlr;
-    wlr_cursor_map_input_to_output(server.cursor, device, found);
-}
-
 #scope_file
 
 // Where each finger's surface was when it went down, so it can be followed off the edge.

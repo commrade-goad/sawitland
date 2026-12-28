@@ -76,21 +76,19 @@ pointer_finish :: () {
     unlisten(*new_constraint, *request_start_drag, *start_drag);
 }
 
-// Only touchpads can tap, which is how they are told from mice.
-pointer_settings_for :: (device: *wlr_input_device) -> *Pointer_Settings {
-    if wlr_input_device_is_libinput(device) &&
-       libinput_device_config_tap_get_finger_count(wlr_libinput_get_device_handle(device)) > 0 {
-        return *config.touchpad;
-    }
-    return *config.mouse;
+// Virtual pointers are not in the list, and count as mice.
+pointer_settings_for :: (device: *wlr_input_device) -> Pointer_Settings {
+    input := input_for(device);
+    return ifx input then input.settings.pointer else config.mouse;
 }
 
-configure_pointer :: (device: *wlr_input_device) {
+configure_pointer :: (input: *Input_Device) {
+    device := input.device;
     if !wlr_input_device_is_libinput(device)  return;  // Nested and headless backends.
     handle := wlr_libinput_get_device_handle(device);
 
-    settings := pointer_settings_for(device);
-    touchpad := settings == *config.touchpad;
+    settings := input.settings.pointer;
+    touchpad := input_type(device) == "touchpad";
 
     if touchpad {
         libinput_device_config_tap_set_enabled(handle, xx ifx settings.tap_to_click then 1 else 0);
@@ -238,7 +236,7 @@ process_motion :: (time: u32) {
     if config.sloppy_focus && time && owner && owner.kind == .VIEW {
         view := cast(*View) owner;
         // Not to take the keyboard from an X11 menu while over the window it belongs to.
-        if view != focused_view() || !is_x11_menu(server.seat.keyboard_state.focused_surface)  focus_view(view);
+        if view != focused_view() || !is_x11_menu(server.seat.keyboard_state.focused_surface)  focus_view(view, raise = false);
     }
 
     if surface {
@@ -506,7 +504,7 @@ on_drag_destroy :: (drag: *Drag, _: *void) {
 
     sx, sy: float64;
     _, owner := hit_test(server.cursor.x, server.cursor.y, *sx, *sy);
-    if config.sloppy_focus && owner && owner.kind == .VIEW  focus_view(cast(*View) owner);
+    if config.sloppy_focus && owner && owner.kind == .VIEW  focus_view(cast(*View) owner, raise = false);
     else                                             focus_top();
     pointer_refocus();
 }

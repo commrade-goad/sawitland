@@ -261,9 +261,7 @@ native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 
 // (set 'gap 0): as in config.jlisp, until that is next loaded.
 native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    old := config;  // Shares its lists, which `set` does not touch.
     config_set_running(jl, args);
-    if !jl.failed  apply_config(*old);
     return jl_nil(jl);
 }
 

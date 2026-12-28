@@ -83,11 +83,7 @@ apply_config :: (old: *Config) {
     focused := focused_view();
     for server.views  set_border_color(it, it == focused);
 
-    keyboard_changed := old.xkb_rules != config.xkb_rules || old.xkb_model != config.xkb_model ||
-                        old.xkb_layout != config.xkb_layout || old.xkb_variant != config.xkb_variant ||
-                        old.xkb_options != config.xkb_options ||
-                        old.repeat_rate != config.repeat_rate || old.repeat_delay != config.repeat_delay;
-    reconfigure_input(keyboard_changed);
+    reconfigure_input();
     map_input_to_outputs();
     if old.cursor_size != config.cursor_size || old.cursor_theme != config.cursor_theme  load_cursor_theme();
 

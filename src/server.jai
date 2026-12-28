@@ -234,6 +234,7 @@ server_finish :: () {
 
     remove_keyboard(group_keyboard);
     wlr_keyboard_group_destroy(keyboard_group);
+    keyboard_group = null;  // Keyboards outside it go with the backend.
     wlr_xcursor_manager_destroy(xcursor);
     wlr_cursor_destroy(cursor);
     cursor = null;

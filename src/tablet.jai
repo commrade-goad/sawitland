@@ -22,15 +22,6 @@ tablet_add :: (device: *wlr_input_device) {
     tablet.v2     = wlr_tablet_create(manager, server.seat, device);
     array_add(*tablets, tablet);
     listen(*tablet.destroy, *device.events.destroy, tablet, on_tablet_destroy);
-    map_tablet_device(device);
-}
-
-map_tablet_device :: (device: *wlr_input_device) {
-    found: *wlr_output;
-    if config.tablet_output {
-        for server.outputs  if to_string(it.wlr.name) == config.tablet_output  found = it.wlr;
-    }
-    wlr_cursor_map_input_to_output(server.cursor, device, found);
 }
 
 tablet_pad_add :: (device: *wlr_input_device) {
@@ -59,6 +50,7 @@ Tool :: struct {
     tablet: *Tablet;
     x, y:   float64;            // Last position, 0 to 1.
     tilt_x, tilt_y: float64;
+    mouse: bool;                // A puck or lens, which always moves like a mouse.
     origin_x, origin_y: float64;  // Of the surface being drawn on, in the layout.
     pointing: bool;             // The tip is holding the left button.
     clicking: int;              // Pen buttons holding the right button.
@@ -91,6 +83,7 @@ tool_for :: (wlr: *wlr_tablet_tool, base: *wlr_input_device) -> *Tool {
     }
     tool := New(Tool);
     tool.tablet = tablet;
+    tool.mouse  = wlr.type == .WLR_TABLET_TOOL_TYPE_MOUSE || wlr.type == .WLR_TABLET_TOOL_TYPE_LENS;
     tool.v2     = wlr_tablet_tool_create(manager, server.seat, wlr);
     wlr.data    = tool;
     listen(*tool.destroy,    *wlr.events.destroy,        wlr,  on_tool_destroy);
@@ -130,9 +123,32 @@ click :: (time: u32, button_code: u32, pressed: bool) {
     wlr_seat_pointer_notify_frame(server.seat);
 }
 
+settings_of :: (device: *wlr_input_device) -> Surface_Settings {
+    input := input_for(device);
+    return ifx input then input.settings.surface else Surface_Settings.{};
+}
+
+// Stretches the part of the tablet in use over the whole range.
+from_region :: (device: *wlr_input_device, x: float64, y: float64) -> float64, float64 {
+    r := settings_of(device).map_from_region;
+    if !r.set  return x, y;
+    if r.mm {
+        tablet := wlr_tablet_from_input_device(device);
+        if tablet.width_mm == 0 || tablet.height_mm == 0  return x, y;
+        r.x1 /= tablet.width_mm;   r.x2 /= tablet.width_mm;
+        r.y1 /= tablet.height_mm;  r.y2 /= tablet.height_mm;
+    }
+    return (x - r.x1) / (r.x2 - r.x1), (y - r.y1) / (r.y2 - r.y1);
+}
+
 // Sends the pen's position to the surface under it, or moves the pointer there instead.
-move :: (tool: *Tool, time: u32) {
-    wlr_cursor_warp_absolute(server.cursor, tool.tablet.device, tool.x, tool.y);
+// dx and dy only matter to a tool that moves like a mouse.
+move :: (tool: *Tool, time: u32, dx: float64 = 0, dy: float64 = 0) {
+    if tool.mouse || settings_of(tool.tablet.device).tool_mode == .RELATIVE {
+        wlr_cursor_move(server.cursor, tool.tablet.device, dx, dy);
+    } else {
+        wlr_cursor_warp_absolute(server.cursor, tool.tablet.device, tool.x, tool.y);
+    }
     cursor := server.cursor;
     idle_activity();
 
@@ -166,9 +182,11 @@ on_tool_axis :: (_: *Server, data: *void) {
 
     axes := event.updated_axes;
     AXIS :: wlr_tablet_tool_axes;
-    if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_X  tool.x = event.x;
-    if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_Y  tool.y = event.y;
-    if axes & xx (AXIS.WLR_TABLET_TOOL_AXIS_X | .WLR_TABLET_TOOL_AXIS_Y)  move(tool, event.time_msec);
+    x, y := from_region(tool.tablet.device, event.x, event.y);
+    dx, dy: float64;
+    if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_X  tool.x, dx = x, event.dx;
+    if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_Y  tool.y, dy = y, event.dy;
+    if axes & xx (AXIS.WLR_TABLET_TOOL_AXIS_X | .WLR_TABLET_TOOL_AXIS_Y)  move(tool, event.time_msec, dx, dy);
 
     if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_PRESSURE  wlr_tablet_v2_tablet_tool_notify_pressure(tool.v2, event.pressure);
     if axes & xx AXIS.WLR_TABLET_TOOL_AXIS_DISTANCE  wlr_tablet_v2_tablet_tool_notify_distance(tool.v2, event.distance);
@@ -195,7 +213,7 @@ on_tool_proximity :: (_: *Server, data: *void) {
         wlr_tablet_v2_tablet_tool_notify_proximity_out(tool.v2);
         return;
     }
-    tool.x, tool.y = event.x, event.y;
+    tool.x, tool.y = from_region(tool.tablet.device, event.x, event.y);
     move(tool, event.time_msec);
 }
 

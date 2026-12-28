@@ -54,6 +54,7 @@ Posix :: #import "POSIX";
 #load "arrange.jai";
 #load "transaction.jai";
 #load "keyboard.jai";
+#load "input.jai";
 #load "ime.jai";
 #load "lock.jai";
 #load "idle.jai";

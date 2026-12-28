@@ -4,14 +4,15 @@ focused_view :: () -> *View {
     return null;
 }
 
-focus_view :: (view: *View) {
+// Hovering passes raise = false, or a big floating window would cover its own dialog.
+focus_view :: (view: *View, raise := true) {
     if !view || !view.mapped  return;
 
     server.selected_output = view.output;
     view.urgent = false;
     array_ordered_remove_by_value(*server.focus_stack, view);
     array_insert_at(*server.focus_stack, view, 0);
-    wlr_scene_node_raise_to_top(*view.tree.node);
+    if raise  raise_view(view);
 
     // The border follows the focus stack, even while a launcher holds the keyboard.
     for server.views  set_border_color(it, it == view);
@@ -41,6 +42,12 @@ focus_layer :: (layer: *Layer_Surface) {
 
     server.focused_layer = layer;
     send_keyboard_enter(layer.wlr.surface);
+}
+
+// Dialogs stay above the window they belong to, the last used one on top.
+raise_view :: (view: *View) {
+    wlr_scene_node_raise_to_top(*view.tree.node);
+    for < server.focus_stack  if it != view && view_parent(it) == view  raise_view(it);
 }
 
 // Focuses the most recently used view that is still visible.

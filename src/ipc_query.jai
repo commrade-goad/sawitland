@@ -30,10 +30,11 @@ SETTINGS := string.[
     "border-urgent", "fullscreen-color", "locked-color", "xkb-rules", "xkb-model", "xkb-layout",
     "xkb-variant", "xkb-options", "repeat-rate", "repeat-delay", "cursor-size", "tablet-output", "touch-output", "tag-count", "cursor-theme",
     "focus-on-activation",
-    "touchpad", "mouse",
+    "keyboard", "touchpad", "mouse", "tablet", "touch", "input",
 ];
 
-// (get 'gap), or (get) for all of them. Colors are 0xRRGGBBAA numbers, as `set` takes them.
+// (get 'gap), or (get) for all of them. (get 'input "name") is what one device was told.
+// Colors are 0xRRGGBBAA numbers, as `set` takes them.
 native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if jl_is_nil(args) {
         p := plist(jl);
@@ -42,6 +43,10 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     }
     name := jl_to_string(jl, jl_next_arg(jl, *args));
     if jl.failed  return jl_nil(jl);
+    if name == "input" && !jl_is_nil(args) {
+        target := jl_to_string(jl, jl_next_arg(jl, *args));
+        return ifx jl.failed then jl_nil(jl) else input_rules(jl, target);
+    }
     value := setting(jl, name);
     if !value  jl_fail(jl, "cannot get '%'", name);
     return ifx value then value else jl_nil(jl);
@@ -65,6 +70,58 @@ pointer_settings :: (jl: *Jl, s: *Pointer_Settings) -> *Jl_Object {
     put(*p, "accel-speed",          real(jl, s.accel_speed));
     put(*p, "scroll-factor",        real(jl, s.scroll_factor));
     return finish(*p);
+}
+
+// (target "..." name value ...), with only what was said for that target.
+input_rules :: (jl: *Jl, target: string) -> *Jl_Object {
+    p := plist(jl);
+    put(*p, "target", jl_string(jl, target));
+    for config.inputs {
+        if it.target != target  continue;
+        s := it.value;
+        put(*p, it.name, input_value(jl, *s, it.name));
+    }
+    return finish(*p);
+}
+
+KEYBOARD_NAMES := string.["xkb-rules", "xkb-model", "xkb-layout", "xkb-variant", "xkb-options",
+                          "repeat-rate", "repeat-delay"];
+SURFACE_NAMES  := string.["map-to-output", "map-to-region", "map-from-region", "tool-mode",
+                          "calibration-matrix"];
+
+input_value :: (jl: *Jl, s: *Input_Settings, name: string) -> *Jl_Object {
+    result := jl_nil(jl);
+    if name == {
+        case "xkb-rules";      return jl_string(jl, s.xkb_rules);
+        case "xkb-model";      return jl_string(jl, s.xkb_model);
+        case "xkb-layout";     return jl_string(jl, s.xkb_layout);
+        case "xkb-variant";    return jl_string(jl, s.xkb_variant);
+        case "xkb-options";    return jl_string(jl, s.xkb_options);
+        case "repeat-rate";    return jl_number(jl, xx s.repeat_rate);
+        case "repeat-delay";   return jl_number(jl, xx s.repeat_delay);
+        case "map-to-output";  return optional(jl, s.map_to_output);
+        case "tool-mode";      return jl_string(jl, name_of(TOOL_MODES, xx s.tool_mode));
+        case "map-to-region";
+            b := s.map_to_region;
+            if b.width  for < s32.[b.x, b.y, b.width, b.height]  result = jl_cons(jl, jl_number(jl, xx it), result);
+            return result;
+        case "map-from-region";
+            r := s.map_from_region;
+            if !r.set  return result;
+            if r.mm  result = jl_cons(jl, jl_symbol(jl, "mm"), result);
+            for < float64.[r.x1, r.y1, r.x2, r.y2]  result = jl_cons(jl, real(jl, it), result);
+            return result;
+        case "calibration-matrix";
+            if s.calibration_matrix.set  for < s.calibration_matrix.values  result = jl_cons(jl, real(jl, it), result);
+            return result;
+        case;
+            list := pointer_settings(jl, *s.pointer);
+            while list.type == .PAIR {
+                if list.pair.car.symbol.name == name  return jl_car(jl, list.pair.cdr);
+                list = jl_cdr(jl, list.pair.cdr);
+            }
+    }
+    return result;
 }
 
 setting :: (jl: *Jl, name: string) -> *Jl_Object {
@@ -99,11 +156,29 @@ setting :: (jl: *Jl, name: string) -> *Jl_Object {
         case "touchpad";  return pointer_settings(jl, *config.touchpad);
         case "mouse";     return pointer_settings(jl, *config.mouse);
 
-        case "tablet-output";  return jl_string(jl, config.tablet_output);
+        case "tablet-output";  return jl_string(jl, input_settings("tablet").map_to_output);
+        case "keyboard";
+            s := input_settings("keyboard");
+            p := plist(jl);
+            for KEYBOARD_NAMES  put(*p, it, input_value(jl, *s, it));
+            return finish(*p);
+        case "tablet"; #through;
+        case "touch";
+            s := input_settings(name);
+            p := plist(jl);
+            for SURFACE_NAMES  if name == "tablet" || (it != "map-from-region" && it != "tool-mode")  put(*p, it, input_value(jl, *s, it));
+            return finish(*p);
+        case "input";
+            targets: [..] string;
+            targets.allocator = temp;
+            for config.inputs  array_add_if_unique(*targets, it.target);
+            result := jl_nil(jl);
+            for < targets  result = jl_cons(jl, input_rules(jl, it), result);
+            return list_of(jl, result);
         case "tag-count";               return jl_number(jl, xx config.tag_count);
         case "cursor-theme";            return jl_string(jl, config.cursor_theme);
         case "focus-on-activation";     return jl_bool(jl, config.focus_on_activation);
-        case "touch-output";   return jl_string(jl, config.touch_output);
+        case "touch-output";   return jl_string(jl, input_settings("touch").map_to_output);
     }
     return null;
 }
@@ -554,26 +629,35 @@ describe_layer :: (jl: *Jl, layer: *Layer_Surface) -> *Jl_Object {
 }
 
 // Real devices only: virtual keyboards and pointers are not listed.
+// (inputs), or (inputs "tablet") and (inputs "name or identifier") for some of them.
 native_inputs :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    target: string;
+    if !jl_is_nil(args)  target = jl_to_string(jl, jl_next_arg(jl, *args));
+
     result := jl_nil(jl);
-    for < input_devices  result = jl_cons(jl, describe_input(jl, it.device), result);
+    for < input_devices {
+        if target && target != input_type(it.device) && target != to_string(it.device.name) &&
+           target != input_identifier(it.device)  continue;
+        result = jl_cons(jl, describe_input(jl, it), result);
+    }
     return list_of(jl, result);
 }
 
-describe_input :: (jl: *Jl, device: *wlr_input_device) -> *Jl_Object {
+describe_input :: (jl: *Jl, input: *Input_Device) -> *Jl_Object {
+    device := input.device;
     p := plist(jl);
-    put(*p, "name", text(jl, device.name));
+    put(*p, "name",       text(jl, device.name));
+    put(*p, "identifier", jl_string(jl, input_identifier(device)));
+    put(*p, "type",       jl_string(jl, input_type(device)));
 
-    type: string;
-    if device.type == {
-        case .KEYBOARD;    type = "keyboard";
-        case .POINTER;     type = "pointer";
-        case .TOUCH;       type = "touch";
-        case .TABLET;      type = "tablet";
-        case .TABLET_PAD;  type = "tablet-pad";
-        case;              type = "other";
+    s := *input.settings;
+    if device.type == .KEYBOARD  for KEYBOARD_NAMES  put(*p, it, input_value(jl, s, it));
+    if device.type == .POINTER   put(*p, "scroll-factor", input_value(jl, s, "scroll-factor"));
+    if device.type == .POINTER || device.type == .TOUCH || device.type == .TABLET {
+        for SURFACE_NAMES  if device.type == .TABLET || (it != "map-from-region" && it != "tool-mode") {
+            put(*p, it, input_value(jl, s, it));
+        }
     }
-    put(*p, "type", jl_string(jl, type));
 
     if device.type == {
         case .TOUCH;

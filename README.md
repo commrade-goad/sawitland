@@ -29,8 +29,7 @@ xcb-xfixes development packages.
 small lisp. Start from `config.example.jl`. Saving it, or a file it `require`s, applies it;
 with a mistake in it the old settings stay and the error is logged.
 
-- `(input "touchpad" 'natural-scroll t ...)`: the target is `"keyboard"`, `"touchpad"`, `"mouse"` or
-  `""` for all of them.
+- `(input "touchpad" 'natural-scroll t ...)`: the target is a type, `""` for all, or one device.
 - `(set 'name value)`: the settings are the fields of `Config` in `src/config.jai`, with `-`
   for `_` (`xkb_layout` is `xkb-layout`). Colors are `0xRRGGBBAA`.
 - `(bind "Mod+x" 'action arg)`, `(mouse "Mod+Left" 'move)`, `(scroll "Mod+Up" ...)`,
@@ -136,16 +135,34 @@ Keyboard. `""` takes `XKB_DEFAULT_LAYOUT` and friends from the environment:
 | `repeat-rate` | 0 to 1000 per second | 35 |
 | `repeat-delay` | 1 to 10000 ms | 250 |
 
-Touchscreens and drawing tablets:
+Devices are changed with `(input target 'name value ...)`. The target is `"keyboard"`,
+`"touchpad"`, `"mouse"`, `"tablet"`, `"touch"`, `""` for all of them, or one device by its
+`name` or `identifier` from `(inputs)`. What one device is told wins over its type, which
+wins over `""`. `(input "keyboard" ...)` takes the keyboard names above, and a keyboard with
+settings of its own gets its own layout.
+
+    (input "tablet" 'map-from-region '(0 0 160 90 mm) 'map-to-output "DP-1")
+    (input "1386:890:Wacom_One_by_Wacom_S_Pen" 'tool-mode "relative")
+    (input "AT Translated Set 2 keyboard" 'xkb-layout "de")
+
+Where a pointer, touchscreen or tablet lands:
 
 | name | takes | default |
 |---|---|---|
-| `touch-output` | monitor name | `""`, what the device says |
-| `tablet-output` | monitor name | `""`, all monitors |
+| `map-to-output` | monitor name | nil, what the device says, else all monitors |
+| `map-to-region` | `'(x y width height)` in the layout, over the output | nil |
+| `calibration-matrix` | `'(a b c d e f)`, libinput's matrix | nil, the device's own |
+| `map-from-region` | tablets: `'(x1 y1 x2 y2)` from 0 to 1, or ending in `mm` | nil, all of it |
+| `tool-mode` | tablets: `"absolute"` `"relative"` (a mouse or lens tool is always relative) | `"absolute"` |
 
-Touchpads and mice are changed with `(input target 'name value ...)`, where the target is
-`"touchpad"`, `"mouse"` or `""` for both, and read with `(get 'touchpad)` or `(get 'mouse)`.
-`(input "keyboard" ...)` takes the keyboard names above.
+`(set 'tablet-output name)` and `(set 'touch-output name)` are short for `map-to-output` on
+that type.
+
+Read them back with `(get 'keyboard)`, `(get 'touchpad)`, `(get 'mouse)`, `(get 'tablet)` or
+`(get 'touch)` for a type, `(get 'input)` or `(get 'input "name")` for what was said per
+target, and `(inputs)` or `(inputs "tablet")` for what each device has now.
+
+Touchpads and mice also take:
 
 | name | takes | default |
 |---|---|---|
@@ -179,7 +196,7 @@ value, and `nil` means off or not there:
     (views)          identity, X11 or xdg, process, tags, state, geometry
     (focused)        the focused view, as in (views)
     (layers)         bars, wallpapers, launchers
-    (inputs)         real keyboards, pointers, touchscreens and tablets, with libinput settings
+    (inputs)         real keyboards, pointers, touchscreens and tablets, with their settings
     (binds) (mouse-binds) (scroll-binds) (gestures)
     (rules) (monitor-rules)
 

@@ -64,6 +64,10 @@ Action :: #type (argument: Argument);
 
 Power :: enum { OFF; ON; TOGGLE; }
 
+TOOL_MODES := Named.[.{"absolute", cast(int) Tool_Mode.ABSOLUTE}, .{"relative", cast(int) Tool_Mode.RELATIVE}];
+
+INPUT_TYPES := string.["keyboard", "touchpad", "mouse", "tablet", "touch"];
+
 POWER_STATES := Named.[.{"off", cast(int) Power.OFF}, .{"on", cast(int) Power.ON},
     .{"toggle", cast(int) Power.TOGGLE}];
 
@@ -139,11 +143,7 @@ config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success:
 
 // For ipc.jai, which works on the running settings: `set` as in the file.
 config_set_running :: (jl: *Jl, args: *Jl_Object) {
-    changed := config;
-    loader := Loader.{config = *changed};
-    native_set(jl, args, *loader);
-    config.strings = changed.strings;  // May have moved, and owns the new copies either way.
-    if !jl.failed  config = changed;
+    change_running(jl, args, native_set);
 }
 
 // Defines the forms that add to or take from the running lists, for ipc.jai.
@@ -182,6 +182,25 @@ Loader :: struct {
 }
 
 running_loader: Loader;
+
+// Applied at once, or not at all.
+change_running :: (jl: *Jl, args: *Jl_Object, form: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object) {
+    old     := config;
+    changed := config;
+    changed.inputs = [..] Input_Rule.{};  // `old` still needs the list as it was.
+    for config.inputs  array_add(*changed.inputs, it);
+
+    loader := Loader.{config = *changed};
+    form(jl, args, *loader);
+    config.strings = changed.strings;  // May have moved, and owns the new copies either way.
+    if jl.failed {
+        array_reset(*changed.inputs);
+    } else {
+        config = changed;
+        apply_config(*old);
+        array_reset(*old.inputs);
+    }
+}
 
 load_file :: (jl: *Jl, loader: *Loader, path: string) {
     for loader.loaded  if it == path  return;
@@ -280,8 +299,9 @@ set_setting :: (jl: *Jl, c: *Config, name: string, value: *Jl_Object) {
         case "fullscreen-color";  c.fullscreen_color = color(jl, value);
         case "locked-color";      c.locked_color     = color(jl, value);
 
-        case "touch-output"; c.touch_output = keep(c, jl_to_string(jl, value));
-        case "tablet-output"; c.tablet_output = keep(c, jl_to_string(jl, value));
+        // The same as (input "touch" 'map-to-output ...).
+        case "touch-output";  set_input_rule(jl, c, "touch",  "map-to-output", value);
+        case "tablet-output"; set_input_rule(jl, c, "tablet", "map-to-output", value);
         case "xkb-rules";    c.xkb_rules   = keep(c, jl_to_string(jl, value));
         case "xkb-model";    c.xkb_model   = keep(c, jl_to_string(jl, value));
         case "xkb-layout";   c.xkb_layout  = keep(c, jl_to_string(jl, value));
@@ -324,52 +344,76 @@ set_pointer_setting :: (jl: *Jl, p: *Pointer_Settings, name: string, value: *Jl_
 }
 
 // (input "touchpad" 'natural-scroll t 'accel-speed 0.1), after sway's input blocks.
-// The target is "touchpad", "mouse", "keyboard", or "" for every device.
+// The target is "keyboard", "touchpad", "mouse", "tablet", "touch", "" for every device,
+// or one device's name or identifier as (inputs) shows it.
 native_input :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     target := jl_to_string(jl, jl_next_arg(jl, *args));
-    if !jl.failed && target != "" && target != "touchpad" && target != "mouse" && target != "keyboard" {
-        jl_fail(jl, "input is \"touchpad\", \"mouse\", \"keyboard\" or \"\", not '%'", target);
-    }
+    device := target && !array_find(INPUT_TYPES, target);
 
     while !jl_is_nil(args) && !jl.failed {
         name  := jl_to_string(jl, jl_next_arg(jl, *args));
         value := jl_next_arg(jl, *args);
         if jl.failed  break;
 
-        if begins_with(name, "xkb-") || begins_with(name, "repeat-") {
-            if target == "" || target == "keyboard"  set_setting(jl, c, name, value);
-            else  jl_fail(jl, "'% is a keyboard setting", name);
-            continue;
-        }
-        if target == "keyboard" {
-            jl_fail(jl, "a keyboard has no '%", name);
-            continue;
-        }
-
+        keyboard := begins_with(name, "xkb-") || begins_with(name, "repeat-");
         // Tried on a spare first, so that a wrong name is reported for any target.
         spare: Pointer_Settings;
-        if !set_pointer_setting(jl, *spare, name, value) {
+        pointer := !keyboard && set_pointer_setting(jl, *spare, name, value);
+        tablet_only := name == "map-from-region" || name == "tool-mode";
+        surface := tablet_only || name == "map-to-output" || name == "map-to-region" || name == "calibration-matrix";
+
+        if !keyboard && !pointer && !surface {
             jl_fail(jl, "unknown input setting '%'", name);
-            continue;
+        } else if !device && (keyboard && target != "" && target != "keyboard" ||
+                              pointer && target != "" && target != "touchpad" && target != "mouse" ||
+                              surface && target == "keyboard" ||
+                              tablet_only && target != "" && target != "tablet") {
+            jl_fail(jl, "'% does not apply to \"%\"", name, target);
+        } else if device || surface {
+            set_input_rule(jl, c, target, name, value);
+        } else if keyboard {
+            set_setting(jl, c, name, value);
+        } else {
+            if target != "mouse"     set_pointer_setting(jl, *c.touchpad, name, value);
+            if target != "touchpad"  set_pointer_setting(jl, *c.mouse,    name, value);
         }
-        if target != "mouse"     set_pointer_setting(jl, *c.touchpad, name, value);
-        if target != "touchpad"  set_pointer_setting(jl, *c.mouse,    name, value);
     }
     return jl_nil(jl);
 }
 
-// `input` over the socket: applied at once, or not at all.
-native_input_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    old     := config;
-    changed := config;
-    loader  := Loader.{config = *changed};
-    native_input(jl, args, *loader);
-    config.strings = changed.strings;  // May have moved, and owns the new copies either way.
-    if !jl.failed {
-        config = changed;
-        apply_config(*old);
+// Replaces what was said before for the same target and name.
+set_input_rule :: (jl: *Jl, c: *Config, target: string, name: string, value: *Jl_Object) {
+    s: Input_Settings;
+    if name == {
+        case "map-to-output";       s.map_to_output      = ifx jl_is_nil(value) then "" else keep(c, jl_to_string(jl, value));
+        case "map-to-region";       s.map_to_region      = layout_box(jl, value);
+        case "map-from-region";     s.map_from_region    = tablet_region(jl, value);
+        case "tool-mode";           s.tool_mode          = xx choice(jl, value, TOOL_MODES);
+        case "calibration-matrix";  s.calibration_matrix = calibration(jl, value);
+        case "xkb-rules";           s.xkb_rules          = keep(c, jl_to_string(jl, value));
+        case "xkb-model";           s.xkb_model          = keep(c, jl_to_string(jl, value));
+        case "xkb-layout";          s.xkb_layout         = keep(c, jl_to_string(jl, value));
+        case "xkb-variant";         s.xkb_variant        = keep(c, jl_to_string(jl, value));
+        case "xkb-options";         s.xkb_options        = keep(c, jl_to_string(jl, value));
+        case "repeat-rate";         s.repeat_rate        = xx number(jl, value, 0, 1000);
+        case "repeat-delay";        s.repeat_delay       = xx number(jl, value, 1, 10000);
+        case;                       set_pointer_setting(jl, *s.pointer, name, value);
     }
+    if jl.failed  return;
+
+    for *c.inputs {
+        if it.target == target && it.name == name {
+            it.value = s;
+            return;
+        }
+    }
+    array_add(*c.inputs, .{keep(c, target), keep(c, name), s});
+}
+
+// `input` over the socket.
+native_input_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    change_running(jl, args, native_input);
     return jl_nil(jl);
 }
 
@@ -689,6 +733,59 @@ keep :: (c: *Config, text: string) -> string {
     copy := copy_string(text);
     array_add(*c.strings, copy);
     return copy;
+}
+
+// Reads one number for each of `values` and returns what follows them.
+numbers :: (jl: *Jl, list: *Jl_Object, values: [] float64, low: float64, high: float64) -> *Jl_Object {
+    rest := list;
+    if rest.type != .PAIR  jl_fail(jl, "expected a list of % numbers", values.count);
+    for *values {
+        value := jl_next_arg(jl, *rest);
+        if jl.failed  break;
+        it.* = number(jl, value, low, high);
+    }
+    return rest;
+}
+
+// '(x1 y1 x2 y2) or '(x1 y1 x2 y2 mm). nil is the whole tablet.
+tablet_region :: (jl: *Jl, object: *Jl_Object) -> Tablet_Region {
+    if jl_is_nil(object)  return .{};
+    v: [4] float64;
+    rest := numbers(jl, object, v, 0, 100000);
+    mm := false;
+    if !jl.failed && !jl_is_nil(rest) {
+        unit := jl_to_string(jl, jl_next_arg(jl, *rest));
+        if !jl.failed && (unit != "mm" || !jl_is_nil(rest))  jl_fail(jl, "only mm can follow the two corners");
+        mm = true;
+    }
+    if !jl.failed && !mm && (v[2] > 1 || v[3] > 1)  jl_fail(jl, "fractions go from 0 to 1, or end the list with mm");
+    if !jl.failed && (v[2] <= v[0] || v[3] <= v[1])  jl_fail(jl, "the second corner must be right of and below the first");
+    if jl.failed  return .{};
+    return .{v[0], v[1], v[2], v[3], mm, true};
+}
+
+// '(x y width height) in the layout. nil is no region.
+layout_box :: (jl: *Jl, object: *Jl_Object) -> wlr_box {
+    if jl_is_nil(object)  return .{};
+    v: [4] float64;
+    rest := numbers(jl, object, v, -100000, 100000);
+    if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "a region is x y width height");
+    if !jl.failed && (v[2] < 1 || v[3] < 1)  jl_fail(jl, "a region needs a width and a height");
+    if jl.failed  return .{};
+    return .{x = xx v[0], y = xx v[1], width = xx v[2], height = xx v[3]};
+}
+
+// Six numbers, or nil for the device's own.
+calibration :: (jl: *Jl, object: *Jl_Object) -> Calibration {
+    result: Calibration;
+    if jl_is_nil(object)  return result;
+    v: [6] float64;
+    rest := numbers(jl, object, v, -100000, 100000);
+    if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "a matrix is six numbers");
+    if jl.failed  return result;
+    for v  result.values[it_index] = xx it;
+    result.set = true;
+    return result;
 }
 
 number :: (jl: *Jl, object: *Jl_Object, low: float64, high: float64) -> float64 {

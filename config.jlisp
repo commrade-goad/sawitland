@@ -157,6 +157,15 @@
 ;; Drawing tablet: the monitor it draws on. "" spans all of them.
 (set 'tablet-output "")
 
+;; Any input takes a device name or identifier from (inputs) in place of a type.
+; (input "tablet"
+;   'map-to-output      "eDP-1"
+;   'map-from-region    '(0 0 160 90 mm)     ; or fractions: '(0 0 1 0.8)
+;   'map-to-region      '(0 0 1920 1080)     ; in the layout, over the output
+;   'tool-mode          "relative"           ; moves like a mouse
+;   'calibration-matrix '(-1 0 1  0 -1 1))   ; upside down
+; (input "AT Translated Set 2 keyboard" 'xkb-layout "de")
+
 ;; Touchpad gestures: fingers, then "left" "right" "up" "down", or "in" "out" to pinch.
 ;; A finger count bound here is kept by sawitland; the others go to applications.
 ; (gesture "3+Down" 'quit)
