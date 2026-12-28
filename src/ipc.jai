@@ -135,8 +135,8 @@ Host_Call :: struct {
 }
 
 Wire_Tag :: enum u8 { NIL; FALSE; EMPTY; NUMBER; STRING; SYMBOL; PAIR; }
-WIRE_MAX_DEPTH :: 64;
-WIRE_MAX_NODES :: 200_000;
+WIRE_MAX_DEPTH :: 512;
+WIRE_MAX_NODES :: 200_000_000;
 WIRE_MAX_BYTES :: 4 << 20;
 
 ipc_allocator:    Allocator;
