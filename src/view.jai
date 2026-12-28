@@ -155,6 +155,14 @@ on_view_map :: (view: *View, _: *void) {
     view.floating = wants_floating(view);
     if !parent  apply_rules(view);
     apply_border_rules(view);
+    // A player or game started on a particular monitor, which wins over the rules.
+    if view.toplevel && view.toplevel.requested.fullscreen {
+        target := fullscreen_target(view.toplevel.requested.fullscreen_output);
+        if target && target != view.output {
+            view.output = target;
+            view.tags   = target.tags;
+        }
+    }
 
     geometry := view_geometry(view);
     width    := geometry.width  + 2 * border_width_of(view);
@@ -477,8 +485,31 @@ view_set_fullscreen :: (view: *View, fullscreen: bool) {
 
 on_request_fullscreen :: (view: *View, _: *void) {
     if !view.toplevel.base.initialized  return;
-    if view.mapped  view_set_fullscreen(view, view.toplevel.requested.fullscreen);
-    else            wlr_xdg_surface_schedule_configure(view.toplevel.base);
+    requested := *view.toplevel.requested;
+    if !view.mapped               wlr_xdg_surface_schedule_configure(view.toplevel.base);
+    else if requested.fullscreen  fullscreen_on(view, requested.fullscreen_output);
+    else                          view_set_fullscreen(view, false);
+}
+
+// Fullscreen on the monitor a client or panel names, moving the window there as sway does.
+fullscreen_on :: (view: *View, wlr: *wlr_output) {
+    target := fullscreen_target(wlr);
+    if target && target != view.output {
+        previous := view.output;
+        focused  := view == focused_view();
+        view_set_output(view, target);
+        if focused  focus_view(view);
+        arrange(previous);
+    }
+    view_set_fullscreen(view, true);
+}
+
+// Null if none was named, or it can't hold windows.
+fullscreen_target :: (wlr: *wlr_output) -> *Output {
+    if !wlr  return null;
+    output := cast(*Output) wlr.data;
+    if !output || output.mirror.source || !output.area.width  return null;
+    return output;
 }
 
 // Maximize does nothing here. Clients older than xdg-shell 5 still expect a configure

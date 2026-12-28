@@ -66,7 +66,8 @@ on_activate :: (view: *View, _: *void) {
 
 on_fullscreen :: (view: *View, data: *void) {
     event := cast(*wlr_foreign_toplevel_handle_v1_fullscreen_event) data;
-    view_set_fullscreen(view, event.fullscreen);
+    if event.fullscreen  fullscreen_on(view, event.output);
+    else                 view_set_fullscreen(view, false);
 }
 
 on_close :: (view: *View, _: *void) {
