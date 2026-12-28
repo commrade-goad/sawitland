@@ -8,7 +8,7 @@ dpms :: (argument: Argument) {
     if argument.i == xx Power.TOGGLE {
         // Off if anything named is lit, so that monitors in different states end up alike.
         on = true;
-        for server.outputs  if (!argument.command || to_string(it.wlr.name) == argument.command) && it.wlr.enabled  on = false;
+        for server.outputs  if (!argument.command || to_string(it.wlr.name) == argument.command) && it.wlr.enabled && !it.power_off_pending  on = false;
     }
 
     found := false;
@@ -16,7 +16,7 @@ dpms :: (argument: Argument) {
         if argument.command && to_string(it.wlr.name) != argument.command  continue;
         found = true;
         // Only wakes what was put to sleep: a disabled output stays disabled.
-        if (on && it.asleep) || (!on && it.wlr.enabled)  set_output_power(it, on);
+        if (on && (it.asleep || it.power_off_pending)) || (!on && it.wlr.enabled && !it.power_off_pending)  set_output_power(it, on);
     }
     if argument.command && !found  log_error("dpms: no output named %.", argument.command);
 }

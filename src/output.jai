@@ -39,8 +39,10 @@ Output :: struct {
 
     layer_surfaces: [..] *Layer_Surface;
     lock_surface:   *wlr_session_lock_surface_v1;
-    asleep:         bool;  // Turned off by output power management, but still in the layout.
-    mirror:         Mirror;
+    asleep:            bool;  // Turned off by output power management, but still in the layout.
+    power_off_timer:   *wl_event_source;
+    power_off_pending: bool;
+    mirror:            Mirror;
     scale_filter:   Scale_Filter;
     color_transform: *wlr_color_transform;  // From the rule's ICC profile.
 
@@ -196,26 +198,28 @@ on_output_power_mode :: (_: *Server, data: *void) {
 // DPMS: the monitor goes dark and everything on it stays where it was.
 set_output_power :: (output: *Output, on: bool) {
     if on {
+        was_pending := output.power_off_pending;
+        cancel_power_off_timer(output);
+        if was_pending && !output.asleep && output.wlr.enabled {
+            restore_dpms_focus();
+            return;
+        }
         if !enable_output(output.wlr)  return;
-    } else {
-        state: wlr_output_state;
-        wlr_output_state_init(*state);
-        wlr_output_state_set_enabled(*state, false);
-        committed := wlr_output_commit_state(output.wlr, *state);
-        wlr_output_state_finish(*state);
-        if !committed  return;
+        finish_output_power(output, true);
+        restore_dpms_focus();
+        return;
     }
-    set_output_off(to_string(output.wlr.name), !on, powered_off = true);
-    output.asleep = !on;
 
-    if output.mirror.source {
-        wlr_output_schedule_frame(output.wlr);
-        output.mirror.needs_frame = true;
-    } else if on && !wlr_output_layout_get(server.output_layout, output.wlr) {
-        add_to_layout(output);
-    } else {
-        on_layout_change(*server, null);
+    if !output.wlr.enabled || output.power_off_pending  return;
+    if !output.power_off_timer {
+        output.power_off_timer = wl_event_loop_add_timer(server.event_loop, on_power_off_timer, output);
     }
+    if !output.power_off_timer {
+        commit_output_off(output);
+        return;
+    }
+    output.power_off_pending = true;
+    wl_event_source_timer_update(output.power_off_timer, DPMS_OFF_DELAY_MS);
 }
 
 on_output_frame :: (output: *Output, _: *void) {
@@ -271,6 +275,11 @@ on_output_request_state :: (output: *Output, data: *void) {
 }
 
 on_output_destroy :: (output: *Output, _: *void) {
+    if output.power_off_timer {
+        wl_event_source_remove(output.power_off_timer);
+        output.power_off_timer = null;
+    }
+    output.power_off_pending = false;
     unlisten(*output.frame, *output.request_state, *output.destroy);
     array_ordered_remove_by_value(*server.outputs, output);
 
@@ -353,6 +362,78 @@ output_powered_off :: (name: string) -> bool {
 }
 
 #scope_file
+
+// Delay the blocking DRM off-commit so quick key taps deliver their release first.
+DPMS_OFF_DELAY_MS : s32 : 250;
+dpms_cleared_focus: bool;
+
+cancel_power_off_timer :: (output: *Output) {
+    output.power_off_pending = false;
+    if output.power_off_timer  wl_event_source_timer_update(output.power_off_timer, 0);
+}
+
+on_power_off_timer :: (data: *void) -> s32 #c_call {
+    push_context callback_context {
+        output := cast(*Output) data;
+        if output.power_off_pending {
+            output.power_off_pending = false;
+            if output.wlr.enabled  commit_output_off(output);
+        }
+        reset_temporary_storage();
+    }
+    return 0;
+}
+
+commit_output_off :: (output: *Output) {
+    // Cancel client-side key repeat before a slow DRM power-off stalls the event loop.
+    if !server.locked && server.seat.keyboard_state.focused_surface && any_seat_key_held() {
+        wlr_seat_keyboard_notify_clear_focus(server.seat);
+        wl_display_flush_clients(server.display);
+        dpms_cleared_focus = true;
+    }
+
+    state: wlr_output_state;
+    wlr_output_state_init(*state);
+    wlr_output_state_set_enabled(*state, false);
+    committed := wlr_output_commit_state(output.wlr, *state);
+    wlr_output_state_finish(*state);
+    if !committed {
+        restore_dpms_focus();
+        return;
+    }
+    finish_output_power(output, false);
+}
+
+finish_output_power :: (output: *Output, on: bool) {
+    set_output_off(to_string(output.wlr.name), !on, powered_off = true);
+    output.asleep = !on;
+
+    if output.mirror.source {
+        wlr_output_schedule_frame(output.wlr);
+        output.mirror.needs_frame = true;
+    } else if on && !wlr_output_layout_get(server.output_layout, output.wlr) {
+        add_to_layout(output);
+    } else {
+        on_layout_change(*server, null);
+    }
+}
+
+any_seat_key_held :: () -> bool {
+    for keyboards  if it.seat_keys.count > 0  return true;
+    return false;
+}
+
+restore_dpms_focus :: () {
+    if !dpms_cleared_focus  return;
+    dpms_cleared_focus = false;
+    if server.locked || server.seat.keyboard_state.focused_surface  return;
+    if server.focused_layer {
+        send_keyboard_enter(server.focused_layer.wlr.surface);
+        return;
+    }
+    view := focused_view();
+    if view && view.mapped  send_keyboard_enter(view_surface(view));
+}
 
 // The outputs that were turned off, kept while they are disconnected.
 Output_Off :: struct { name: string; powered_off: bool; }
