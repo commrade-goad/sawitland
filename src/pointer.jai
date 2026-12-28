@@ -68,6 +68,7 @@ load_cursor_theme :: () {
     if old {
         wlr_cursor_set_xcursor(server.cursor, server.xcursor, "default");
         wlr_xcursor_manager_destroy(old);
+        xwayland_set_cursor();
     }
 }
 

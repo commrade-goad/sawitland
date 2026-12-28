@@ -61,10 +61,14 @@ Relay :: struct {
 
 relay: Relay;
 
-// Only the physical keyboards: what the input method types back arrives on its own virtual one.
+// As in sway: every keyboard goes through the input method, other programs' virtual ones
+// (wtype, on-screen keyboards) too, except the one it types back on itself.
 keyboard_grab :: (keyboard: *Keyboard) -> *wlr_input_method_keyboard_grab_v2 {
-    if !relay.input_method || keyboard != server.group_keyboard  return null;
-    return relay.input_method.keyboard_grab;
+    if !relay.input_method || !relay.input_method.keyboard_grab  return null;
+    grab    := relay.input_method.keyboard_grab;
+    virtual := wlr_input_device_get_virtual_keyboard(*keyboard.wlr.base);
+    if virtual && wl_resource_get_client(virtual.resource) == wl_resource_get_client(grab.resource)  return null;
+    return grab;
 }
 
 on_focus_change :: (_: *Relay, data: *void) {
@@ -132,13 +136,14 @@ on_new_text_input :: (_: *Relay, data: *void) {
     update_text_input_focus();
 }
 
+// Sent again when an application moves to another field, and the input method has to
+// hear each one so that it drops what was half typed in the last.
 on_text_input_enable :: (text_input: *Text_Input, _: *void) {
-    update_active_text_input();
-    if relay.active == text_input {
-        update_popup_positions();
-        send_state_to_input_method();
-    }
-    wlr_text_input_v3_send_done(text_input.wlr);
+    if !relay.input_method || !text_input.wlr.focused_surface  return;
+    relay.active = text_input;
+    wlr_input_method_v2_send_activate(relay.input_method);
+    update_popup_positions();
+    send_state_to_input_method();  // Ends with `done`.
 }
 
 on_text_input_commit :: (text_input: *Text_Input, _: *void) {
@@ -204,9 +209,11 @@ on_grab_keyboard :: (_: *Relay, data: *void) {
     listen(*relay.grab_destroy, *grab.events.destroy, *relay, on_grab_destroy);
 }
 
-on_grab_destroy :: (_: *Relay, data: *void) {
+on_grab_destroy :: (_: *Relay, _: *void) {
     unlisten(*relay.grab_destroy);
-    grab := cast(*wlr_input_method_keyboard_grab_v2) data;
+    // The signal carries no data; the grab is still attached at this point.
+    if !relay.input_method  return;
+    grab := relay.input_method.keyboard_grab;
     if grab && grab.keyboard {
         wlr_seat_set_keyboard(server.seat, grab.keyboard);
         wlr_seat_keyboard_notify_modifiers(server.seat, *grab.keyboard.modifiers);

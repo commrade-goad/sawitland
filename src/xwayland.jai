@@ -24,6 +24,18 @@ xwayland_finish :: () {
     xwayland = null;
 }
 
+// The cursor X11 windows get unless they set their own. Again when the theme changes.
+xwayland_set_cursor :: () {
+    if !xwayland  return;
+    // The theme has to be loaded at this scale first, or there is no cursor to get.
+    if !wlr_xcursor_manager_load(server.xcursor, 1)  return;
+    xcursor := wlr_xcursor_manager_get_xcursor(server.xcursor, "default", 1);
+    if !xcursor  return;
+    image := xcursor.images[0];
+    wlr_xwayland_set_cursor(xwayland, wlr_xcursor_image_get_buffer(image),
+                            xx image.hotspot_x, xx image.hotspot_y);
+}
+
 #scope_file
 
 xwayland: *wlr_xwayland;
@@ -31,13 +43,7 @@ xwayland_ready, new_xwayland_surface: Listener;
 
 on_xwayland_ready :: (_: *Server, _: *void) {
     wlr_xwayland_set_seat(xwayland, server.seat);
-
-    xcursor := wlr_xcursor_manager_get_xcursor(server.xcursor, "default", 1);
-    if xcursor {
-        image := xcursor.images[0];
-        wlr_xwayland_set_cursor(xwayland, wlr_xcursor_image_get_buffer(image),
-                                xx image.hotspot_x, xx image.hotspot_y);
-    }
+    xwayland_set_cursor();
 }
 
 on_new_xwayland_surface :: (_: *Server, data: *void) {
@@ -58,6 +64,31 @@ on_new_xwayland_surface :: (_: *Server, data: *void) {
     listen(*view.request_activate,   *x11.events.request_activate,   view, on_x11_activate);
     listen(*view.request_configure,  *x11.events.request_configure,  view, on_x11_configure);
     listen(*view.request_fullscreen, *x11.events.request_fullscreen, view, on_x11_fullscreen);
+    listen(*view.request_move,       *x11.events.request_move,       view, on_request_move);
+    listen(*view.request_resize,     *x11.events.request_resize,     view, on_x11_resize);
+    listen(*view.request_minimize,   *x11.events.request_minimize,   view, on_x11_minimize);
+    listen(*view.override_redirect,  *x11.events.set_override_redirect, view, on_x11_override_redirect);
+}
+
+on_x11_resize :: (view: *View, data: *void) {
+    event := cast(*wlr_xwayland_resize_event) data;
+    if view.mapped && !view.unmanaged && !view.fullscreen && is_floating(view) {
+        begin_grab(view, .RESIZE, event.edges);
+    }
+}
+
+// Nothing is ever hidden, but some games stall until the request is answered.
+on_x11_minimize :: (view: *View, data: *void) {
+    event := cast(*wlr_xwayland_minimize_event) data;
+    if !view.mapped || view.unmanaged  return;
+    wlr_xwayland_surface_set_minimized(view.x11, view != focused_view() && event.minimize);
+}
+
+// A window turning into a menu or back while shown is mapped again as what it now is.
+on_x11_override_redirect :: (view: *View, _: *void) {
+    if !view.mapped || view.x11.override_redirect == view.unmanaged  return;
+    on_view_unmap(view, null);
+    on_view_map(view, null);
 }
 
 // The wl_surface only exists between these two.

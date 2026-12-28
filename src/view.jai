@@ -60,6 +60,7 @@ View :: struct {
     set_title, set_app_id: Listener;
     // X11 only.
     associate, dissociate, set_hints, set_geometry, request_activate, request_configure: Listener;
+    request_minimize, override_redirect: Listener;
 }
 
 on_new_toplevel :: (_: *Server, data: *void) {
@@ -255,6 +256,7 @@ on_view_destroy :: (view: *View, _: *void) {
     unlisten(*view.set_title, *view.set_app_id);
     unlisten(*view.associate, *view.dissociate, *view.set_hints, *view.set_geometry,
              *view.request_activate, *view.request_configure);
+    unlisten(*view.request_minimize, *view.override_redirect);
     if view.x11  view.x11.data = null;
     destroy_nodes(view);
     free(view);
@@ -488,7 +490,7 @@ on_request_maximize :: (view: *View, _: *void) {
 }
 
 on_request_move :: (view: *View, _: *void) {
-    if view.mapped && is_floating(view)  begin_grab(view, .MOVE, 0);
+    if view.mapped && !view.unmanaged && !view.fullscreen && is_floating(view)  begin_grab(view, .MOVE, 0);
 }
 
 on_request_resize :: (view: *View, data: *void) {
