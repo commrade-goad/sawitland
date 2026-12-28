@@ -92,6 +92,8 @@
 (bind "Mod+Shift+Return" 'zoom)
 (bind "Mod+Shift+c"      'close)
 (bind "Mod+Shift+space"  'toggle-floating)
+;; Takes the bindings back from a virtual machine or remote desktop, and hands them over again.
+(bind "Mod+Shift+Escape" 'toggle-shortcuts-inhibit)
 (bind "Mod+Shift+f"      'toggle-fullscreen)
 ; (bind "Mod+Shift+o" 'dpms "toggle")   ; or "off" / "on", with an output name after it for one monitor
 

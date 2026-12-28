@@ -110,6 +110,7 @@ default_config :: () -> Config {
         .{MOD,         XKB_KEY_m,      set_layout,        .{i=xx Layout.MONOCLE}},
         .{MOD,         XKB_KEY_f,      set_layout,        .{i=xx Layout.FLOATING}},
         .{MOD|SHIFT,   XKB_KEY_space,  toggle_floating,   .{}},
+        .{MOD|SHIFT,   XKB_KEY_Escape, toggle_shortcuts_inhibit, .{}},
         .{MOD,         XKB_KEY_space,  set_layout,        .{i=-1}},
         .{MOD,         XKB_KEY_Tab,    view_tags,         .{}},
         .{MOD|SHIFT,   XKB_KEY_f,      toggle_fullscreen, .{}},

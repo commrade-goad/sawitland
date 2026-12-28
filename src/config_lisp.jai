@@ -87,6 +87,7 @@ ACTIONS := Action_Info.[
     .{"mfact",             change_mfact,       .AMOUNT,    false},
     .{"nmaster",           change_nmaster,     .STEP,      false},
     .{"layout",            set_layout,         .LAYOUT,    false},
+    .{"toggle-shortcuts-inhibit", toggle_shortcuts_inhibit, .NONE, false},
     .{"toggle-floating",   toggle_floating,    .NONE,      false},
     .{"toggle-fullscreen", toggle_fullscreen,  .NONE,      false},
     .{"dpms",              dpms,               .POWER,     false},

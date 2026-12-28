@@ -261,7 +261,9 @@ run_symbol :: (keyboard: *Keyboard, sym: xkb_keysym_t, mods: u32) -> handled: bo
     }
     if server.locked  return false, false;
 
+    inhibited := shortcuts_inhibited();
     for config.keys {
+        if inhibited && it.action != toggle_shortcuts_inhibit  continue;
         if it.sym == sym && mods_match(it.mods, mods) {
             if keyboard.wlr.keymap  wlr_seat_set_keyboard(server.seat, keyboard.wlr);
             it.action(it.argument);
@@ -269,7 +271,7 @@ run_symbol :: (keyboard: *Keyboard, sym: xkb_keysym_t, mods: u32) -> handled: bo
         }
     }
 
-    if config.number_keys && sym >= XKB_KEY_1 && sym <= XKB_KEY_9 && (mods & config.mod) {
+    if !inhibited && config.number_keys && sym >= XKB_KEY_1 && sym <= XKB_KEY_9 && (mods & config.mod) {
         argument: Argument;
         argument.i = 1 << (sym - XKB_KEY_1);
         extra := mods & ~config.mod;

@@ -49,6 +49,11 @@ Output :: struct {
 
 on_new_output :: (_: *Server, data: *void) {
     wlr := cast(*wlr_output) data;
+    // A VR headset: it is lent to whoever asks, never used as a screen.
+    if wlr.non_desktop {
+        offer_for_lease(wlr);
+        return;
+    }
     if !wlr_output_init_render(wlr, server.allocator, server.renderer) {
         log_error("Could not set up rendering on output %.", to_string(wlr.name));
         return;

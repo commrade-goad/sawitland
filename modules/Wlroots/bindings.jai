@@ -3036,6 +3036,7 @@ ZWLR_LAYER_SURFACE_V1_ACK_CONFIGURE_SINCE_VERSION :: 1;
 ZWLR_LAYER_SURFACE_V1_DESTROY_SINCE_VERSION :: 1;
 ZWLR_LAYER_SURFACE_V1_SET_LAYER_SINCE_VERSION :: 2;
 ZWLR_LAYER_SURFACE_V1_SET_EXCLUSIVE_EDGE_SINCE_VERSION :: 5;
+WLR_XDG_FOREIGN_HANDLE_SIZE :: 37;
 // This can probably be even lower,the tools don't have a lot of buttons
 WLR_TABLET_V2_TOOL_BUTTONS_CAP :: 16;
 INPUT_PROP_POINTER :: 0x00; // needs a pointer
@@ -10222,6 +10223,28 @@ wlr_compositor_create :: (display: *wl_display, version: u32, renderer: *wlr_ren
 //
 // Calling this function does not update existing textures, it only affects future surface commits.
 wlr_compositor_set_renderer :: (compositor: *wlr_compositor, renderer: *wlr_renderer) -> void #c_call #foreign libwlroots_0_20;
+wp_content_type_v1_type :: enum u32 {
+ NONE :: cast(u32) (0);
+ WP_CONTENT_TYPE_V1_TYPE_NONE :: NONE;
+ PHOTO :: cast(u32) (1);
+ WP_CONTENT_TYPE_V1_TYPE_PHOTO :: PHOTO;
+ VIDEO :: cast(u32) (2);
+ WP_CONTENT_TYPE_V1_TYPE_VIDEO :: VIDEO;
+ GAME :: cast(u32) (3);
+ WP_CONTENT_TYPE_V1_TYPE_GAME :: GAME;
+}
+wlr_content_type_manager_v1 :: struct {
+ global: *wl_global #align 8;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  display_destroy: wl_listener #align 8;
+ };
+}
+wlr_content_type_manager_v1_create :: (display: *wl_display, version: u32) -> *wlr_content_type_manager_v1 #c_call #foreign libwlroots_0_20;
+wlr_surface_get_content_type_v1 :: (manager: *wlr_content_type_manager_v1, surface: *wlr_surface) -> wp_content_type_v1_type #c_call #foreign libwlroots_0_20;
 wlr_alpha_modifier_surface_v1_state :: struct {
  multiplier: float64 #align 8; // between 0 and 1
 }
@@ -15681,6 +15704,88 @@ wlr_drm :: struct {
 }
 wlr_drm_buffer_try_from_resource :: (resource: *wl_resource) -> *wlr_drm_buffer #c_call #foreign libwlroots_0_20;
 wlr_drm_create :: (display: *wl_display, renderer: *wlr_renderer) -> *wlr_drm #c_call #foreign libwlroots_0_20;
+wlr_drm_lease_v1_manager :: struct {
+ devices: wl_list #align 8; // wlr_drm_lease_device_v1.link
+ display: *wl_display;
+ events: struct {
+  destroy: wl_signal #align 8;
+// Upon receiving this signal, call `wlr_drm_lease_device_v1_grant_lease_request()` to grant a
+// lease of the requested DRM resources, or `wlr_drm_lease_device_v1_reject_lease_request()` to
+// reject the request.
+  request: wl_signal;
+ };
+ WLR_PRIVATE: struct {
+  display_destroy: wl_listener #align 8;
+ };
+}
+wlr_drm_lease_device_v1 :: struct {
+ resources: wl_list #align 8;
+ global: *wl_global;
+ manager: *wlr_drm_lease_v1_manager;
+ backend: *wlr_backend;
+ connectors: wl_list; // wlr_drm_lease_connector_v1.link
+ leases: wl_list; // wlr_drm_lease_v1.link
+ requests: wl_list; // wlr_drm_lease_request_v1.link
+ link: wl_list; // wlr_drm_lease_v1_manager.devices
+ data: *void;
+ WLR_PRIVATE: struct {
+  backend_destroy: wl_listener #align 8;
+ };
+}
+wlr_drm_lease_v1 :: struct {
+ resource: *wl_resource #align 8;
+ drm_lease: *wlr_drm_lease;
+ device: *wlr_drm_lease_device_v1;
+ link: wl_list; // wlr_drm_lease_device_v1.leases
+ data: *void;
+ WLR_PRIVATE: struct {
+  destroy: wl_listener #align 8;
+ };
+}
+wlr_drm_lease_connector_v1 :: struct {
+ resources: wl_list #align 8; // [wl_resource_get_link]
+ output: *wlr_output;
+ device: *wlr_drm_lease_device_v1;
+ link: wl_list; // wlr_drm_lease_device_v1.connectors
+ WLR_PRIVATE: struct {
+  destroy: wl_listener #align 8;
+ };
+}
+wlr_drm_lease_request_v1 :: struct {
+ resource: *wl_resource #align 8;
+ device: *wlr_drm_lease_device_v1;
+ connectors: **wlr_drm_lease_connector_v1;
+ n_connectors: u64;
+ lease_resource: *wl_resource;
+ invalid: bool;
+ link: wl_list; // wlr_drm_lease_device_v1.requests
+}
+// Creates a DRM lease manager. A DRM lease device will be created for each DRM backend supplied in
+// case of a struct `wlr_multi_backend`.
+//
+// Returns NULL if no DRM backend is supplied.
+wlr_drm_lease_v1_manager_create :: (display: *wl_display, backend: *wlr_backend) -> *wlr_drm_lease_v1_manager #c_call #foreign libwlroots_0_20;
+// Offers a [wlr_output] for lease.
+//
+// Returns false if the output can't be offered to lease.
+wlr_drm_lease_v1_manager_offer_output :: (manager: *wlr_drm_lease_v1_manager, output: *wlr_output) -> bool #c_call #foreign libwlroots_0_20;
+// Withdraws a previously offered output for lease. If the output is leased to a client, a finished
+// event will be send and the lease will be terminated.
+wlr_drm_lease_v1_manager_withdraw_output :: (manager: *wlr_drm_lease_v1_manager, output: *wlr_output) -> void #c_call #foreign libwlroots_0_20;
+// Grants a client's lease request. The lease device will then provision the DRM lease and transfer
+// the file descriptor to the client. After calling this, each struct [wlr_output] leased is
+// destroyed, and will be re-issued through wlr_backend.events.new_outputs when the lease is
+// revoked.
+//
+// This will return NULL without leasing any resources if the lease is invalid; this can happen for
+// example if two clients request the same resources and an attempt to grant both leases is made.
+wlr_drm_lease_request_v1_grant :: (request: *wlr_drm_lease_request_v1) -> *wlr_drm_lease_v1 #c_call #foreign libwlroots_0_20;
+// Rejects a client's lease request. The output will still be available to lease until withdrawn by
+// the compositor.
+wlr_drm_lease_request_v1_reject :: (request: *wlr_drm_lease_request_v1) -> void #c_call #foreign libwlroots_0_20;
+// Revokes a client's lease request. The output will still be available to lease until withdrawn by
+// the compositor.
+wlr_drm_lease_v1_revoke :: (lease: *wlr_drm_lease_v1) -> void #c_call #foreign libwlroots_0_20;
 wlr_ext_foreign_toplevel_list_v1 :: struct {
  global: *wl_global #align 8;
  resources: wl_list; // [wl_resource_get_link]
@@ -16633,6 +16738,56 @@ wlr_keyboard_group_from_wlr_keyboard :: (keyboard: *wlr_keyboard) -> *wlr_keyboa
 wlr_keyboard_group_add_keyboard :: (group: *wlr_keyboard_group, keyboard: *wlr_keyboard) -> bool #c_call #foreign libwlroots_0_20;
 wlr_keyboard_group_remove_keyboard :: (group: *wlr_keyboard_group, keyboard: *wlr_keyboard) -> void #c_call #foreign libwlroots_0_20;
 wlr_keyboard_group_destroy :: (group: *wlr_keyboard_group) -> void #c_call #foreign libwlroots_0_20;
+// This interface permits clients to inhibit keyboard shortcut processing by the compositor.
+//
+// This allows clients to pass them on to e.g. remote desktops or virtual machine guests.
+//
+// Inhibitors are created for surfaces and seats. They should only be in effect while this surface
+// has focus.
+wlr_keyboard_shortcuts_inhibit_manager_v1 :: struct {
+// wlr_keyboard_shortcuts_inhibitor_v1.link
+ inhibitors: wl_list #align 8;
+ global: *wl_global;
+ events: struct {
+  new_inhibitor: wl_signal #align 8; // struct [wlr_keyboard_shortcuts_inhibitor_v1]
+  destroy: wl_signal;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  display_destroy: wl_listener #align 8;
+ };
+}
+wlr_keyboard_shortcuts_inhibitor_v1 :: struct {
+ surface: *wlr_surface #align 8;
+ seat: *wlr_seat;
+ active: bool;
+ resource: *wl_resource;
+// wlr_keyboard_shortcuts_inhibit_manager_v1.inhibitors
+ link: wl_list;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  surface_destroy: wl_listener #align 8;
+  seat_destroy: wl_listener;
+ };
+}
+// A compositor creating a manager will handle the `new_inhibitor` event and call
+// [wlr_keyboard_shortcuts_inhibitor_v1_activate] if it decides to honour the inhibitor. This will
+// send the active event to the client, confirming activation of the inhibitor. From then on the
+// compositor should respect the inhibitor until it calls
+// [wlr_keyboard_shortcuts_inhibitor_v1_deactivate] to suspend the inhibitor with an inactive event
+// to the client or receives the destroy signal from wlroots, telling it that the inhibitor has been
+// destroyed.
+//
+// Not sending the active event to the client is the only way under the protocol to let the client
+// know that the compositor will not be honouring an inhibitor. It's the client's job to somehow
+// deal with not receiving the event, i.e. not assume that shortcuts are inhibited and maybe destroy
+// the pending and request a new inhibitor after a timeout.
+wlr_keyboard_shortcuts_inhibit_v1_create :: (display: *wl_display) -> *wlr_keyboard_shortcuts_inhibit_manager_v1 #c_call #foreign libwlroots_0_20;
+wlr_keyboard_shortcuts_inhibitor_v1_activate :: (inhibitor: *wlr_keyboard_shortcuts_inhibitor_v1) -> void #c_call #foreign libwlroots_0_20;
+wlr_keyboard_shortcuts_inhibitor_v1_deactivate :: (inhibitor: *wlr_keyboard_shortcuts_inhibitor_v1) -> void #c_call #foreign libwlroots_0_20;
 wlr_edges :: enum u32 {
  NONE :: cast(u32) (0);
  WLR_EDGE_NONE :: NONE;
@@ -17825,6 +17980,35 @@ wlr_screencopy_frame_v1 :: struct {
  };
 }
 wlr_screencopy_manager_v1_create :: (display: *wl_display) -> *wlr_screencopy_manager_v1 #c_call #foreign libwlroots_0_20;
+// An implementation of the security context protocol.
+//
+// Compositors can create this manager, setup a filter for Wayland globals via
+// [wl_display_set_global_filter], and inside the filter query the security context state via
+// [wlr_security_context_manager_v1_lookup_client].
+wlr_security_context_manager_v1 :: struct {
+ global: *wl_global #align 8;
+ events: struct {
+  destroy: wl_signal #align 8;
+  commit: wl_signal; // struct [wlr_security_context_v1_commit_event]
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  contexts: wl_list #align 8; // wlr_security_context_v1.link
+  display_destroy: wl_listener;
+ };
+}
+wlr_security_context_v1_state :: struct {
+ sandbox_engine: *u8 #align 8; // may be NULL
+ app_id: *u8; // may be NULL
+ instance_id: *u8; // may be NULL
+}
+wlr_security_context_v1_commit_event :: struct {
+ state: *wlr_security_context_v1_state #align 8;
+// Client which created the security context
+ parent_client: *wl_client;
+}
+wlr_security_context_manager_v1_create :: (display: *wl_display) -> *wlr_security_context_manager_v1 #c_call #foreign libwlroots_0_20;
+wlr_security_context_manager_v1_lookup_client :: (manager: *wlr_security_context_manager_v1, client: *wl_client) -> *wlr_security_context_v1_state #c_call #foreign libwlroots_0_20;
 wlr_single_pixel_buffer_manager_v1 :: struct {
  global: *wl_global #align 8;
  WLR_PRIVATE: struct {
@@ -18453,6 +18637,134 @@ wlr_xdg_toplevel_decoration_v1 :: struct {
 }
 wlr_xdg_decoration_manager_v1_create :: (display: *wl_display) -> *wlr_xdg_decoration_manager_v1 #c_call #foreign libwlroots_0_20;
 wlr_xdg_toplevel_decoration_v1_set_mode :: (decoration: *wlr_xdg_toplevel_decoration_v1, mode: wlr_xdg_toplevel_decoration_v1_mode) -> u32 #c_call #foreign libwlroots_0_20;
+// struct `wlr_xdg_foreign_registry` is used for storing a list of exported surfaces with the
+// xdg-foreign family of protocols.
+//
+// It can be used to allow interoperability between clients using different versions of the protocol
+// (if all versions use the same registry).
+wlr_xdg_foreign_registry :: struct {
+ exported_surfaces: wl_list #align 8; // struct `wlr_xdg_foreign_exported_surface`
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ WLR_PRIVATE: struct {
+  display_destroy: wl_listener #align 8;
+ };
+}
+wlr_xdg_foreign_exported :: struct {
+ link: wl_list #align 8; // wlr_xdg_foreign_registry.exported_surfaces
+ registry: *wlr_xdg_foreign_registry;
+ toplevel: *wlr_xdg_toplevel;
+ handle: [37] u8;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+}
+// Create an empty struct [wlr_xdg_foreign_registry].
+//
+// It will be destroyed when the associated display is destroyed.
+wlr_xdg_foreign_registry_create :: (display: *wl_display) -> *wlr_xdg_foreign_registry #c_call #foreign libwlroots_0_20;
+// Add the given exported surface to the registry and assign it a unique handle. The caller is
+// responsible for removing the exported surface from the repository if it is destroyed.
+//
+// Returns true if the initialization was successful.
+wlr_xdg_foreign_exported_init :: (surface: *wlr_xdg_foreign_exported, registry: *wlr_xdg_foreign_registry) -> bool #c_call #foreign libwlroots_0_20;
+// Find an exported surface with the given handle, or NULL if such a surface does not exist.
+wlr_xdg_foreign_registry_find_by_handle :: (registry: *wlr_xdg_foreign_registry, handle: *u8) -> *wlr_xdg_foreign_exported #c_call #foreign libwlroots_0_20;
+// Remove the given surface from the registry it was previously added in.
+wlr_xdg_foreign_exported_finish :: (surface: *wlr_xdg_foreign_exported) -> void #c_call #foreign libwlroots_0_20;
+wlr_xdg_foreign_v1 :: struct {
+ exporter: struct {
+  global: *wl_global #align 8;
+  objects: wl_list; // wlr_xdg_exported_v1.link or wlr_xdg_imported_v1.link
+ } #align 8;
+ importer: struct {
+  global: *wl_global #align 8;
+  objects: wl_list; // wlr_xdg_exported_v1.link or wlr_xdg_imported_v1.link
+ };
+ registry: *wlr_xdg_foreign_registry;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  foreign_registry_destroy: wl_listener #align 8;
+  display_destroy: wl_listener;
+ };
+}
+wlr_xdg_exported_v1 :: struct {
+ base: wlr_xdg_foreign_exported #align 8;
+ resource: *wl_resource;
+ link: wl_list; // wlr_xdg_foreign_v1.exporter.objects
+ WLR_PRIVATE: struct {
+  xdg_toplevel_destroy: wl_listener #align 8;
+ };
+}
+wlr_xdg_imported_v1 :: struct {
+ exported: *wlr_xdg_foreign_exported #align 8;
+ resource: *wl_resource;
+ link: wl_list; // wlr_xdg_foreign_v1.importer.objects
+ children: wl_list;
+ WLR_PRIVATE: struct {
+  exported_destroyed: wl_listener #align 8;
+ };
+}
+wlr_xdg_imported_child_v1 :: struct {
+ imported: *wlr_xdg_imported_v1 #align 8;
+ toplevel: *wlr_xdg_toplevel;
+ link: wl_list; // wlr_xdg_imported_v1.children
+ WLR_PRIVATE: struct {
+  xdg_toplevel_destroy: wl_listener #align 8;
+  xdg_toplevel_set_parent: wl_listener;
+ };
+}
+wlr_xdg_foreign_v1_create :: (display: *wl_display, registry: *wlr_xdg_foreign_registry) -> *wlr_xdg_foreign_v1 #c_call #foreign libwlroots_0_20;
+wlr_xdg_foreign_v2 :: struct {
+ exporter: struct {
+  global: *wl_global #align 8;
+  objects: wl_list; // wlr_xdg_exported_v2.link or wlr_xdg_imported_v2.link
+ } #align 8;
+ importer: struct {
+  global: *wl_global #align 8;
+  objects: wl_list; // wlr_xdg_exported_v2.link or wlr_xdg_imported_v2.link
+ };
+ registry: *wlr_xdg_foreign_registry;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  foreign_registry_destroy: wl_listener #align 8;
+  display_destroy: wl_listener;
+ };
+}
+wlr_xdg_exported_v2 :: struct {
+ base: wlr_xdg_foreign_exported #align 8;
+ resource: *wl_resource;
+ link: wl_list; // wlr_xdg_foreign_v2.exporter.objects
+ WLR_PRIVATE: struct {
+  xdg_toplevel_destroy: wl_listener #align 8;
+ };
+}
+wlr_xdg_imported_v2 :: struct {
+ exported: *wlr_xdg_foreign_exported #align 8;
+ resource: *wl_resource;
+ link: wl_list; // wlr_xdg_foreign_v2.importer.objects
+ children: wl_list;
+ WLR_PRIVATE: struct {
+  exported_destroyed: wl_listener #align 8;
+ };
+}
+wlr_xdg_imported_child_v2 :: struct {
+ imported: *wlr_xdg_imported_v2 #align 8;
+ toplevel: *wlr_xdg_toplevel;
+ link: wl_list; // wlr_xdg_imported_v2.children
+ WLR_PRIVATE: struct {
+  xdg_toplevel_destroy: wl_listener #align 8;
+  xdg_toplevel_set_parent: wl_listener;
+ };
+}
+wlr_xdg_foreign_v2_create :: (display: *wl_display, registry: *wlr_xdg_foreign_registry) -> *wlr_xdg_foreign_v2 #c_call #foreign libwlroots_0_20;
 wlr_xdg_output_v1 :: struct {
  manager: *wlr_xdg_output_manager_v1 #align 8;
  resources: wl_list;
@@ -19676,6 +19988,7 @@ wlr_xwayland_surface_fetch_icon :: (xsurface: *wlr_xwayland_surface, icon_reply:
 wlr_xwayland_get_xwm_connection :: (wlr_xwayland: *wlr_xwayland) -> *xcb_connection_t #c_call #foreign libwlroots_0_20;
 wlr_buffer_impl :: struct {} // Native incomplete type; pointers only.
 wlr_output_layer_state :: struct {} // Native incomplete type; pointers only.
+wlr_drm_lease :: struct {} // Native incomplete type; pointers only.
 wlr_ext_image_capture_source_v1_interface :: struct {} // Native incomplete type; pointers only.
 wlr_linux_dmabuf_feedback_v1_compiled :: struct {} // Native incomplete type; pointers only.
 wlr_output_layer_feedback_event :: struct {} // Native incomplete type; pointers only.
@@ -20478,6 +20791,12 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_surface_synced_impl, "finish_state") == 16);
 #assert(offset_of(wlr_surface_synced_impl, "move_state") == 24);
 #assert(offset_of(wlr_surface_synced_impl, "commit") == 32);
+#assert(size_of(wlr_content_type_manager_v1) == 56);
+#assert(align_of(wlr_content_type_manager_v1) == 8);
+#assert(offset_of(wlr_content_type_manager_v1, "global") == 0);
+#assert(offset_of(wlr_content_type_manager_v1, "events") == 8);
+#assert(offset_of(wlr_content_type_manager_v1, "data") == 24);
+#assert(offset_of(wlr_content_type_manager_v1, "WLR_PRIVATE") == 32);
 #assert(size_of(wlr_alpha_modifier_surface_v1_state) == 8);
 #assert(align_of(wlr_alpha_modifier_surface_v1_state) == 8);
 #assert(offset_of(wlr_alpha_modifier_surface_v1_state, "multiplier") == 0);
@@ -21132,6 +21451,48 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_drm, "global") == 0);
 #assert(offset_of(wlr_drm, "events") == 8);
 #assert(offset_of(wlr_drm, "WLR_PRIVATE") == 24);
+#assert(size_of(wlr_drm_lease_v1_manager) == 80);
+#assert(align_of(wlr_drm_lease_v1_manager) == 8);
+#assert(offset_of(wlr_drm_lease_v1_manager, "devices") == 0);
+#assert(offset_of(wlr_drm_lease_v1_manager, "display") == 16);
+#assert(offset_of(wlr_drm_lease_v1_manager, "events") == 24);
+#assert(offset_of(wlr_drm_lease_v1_manager, "WLR_PRIVATE") == 56);
+#assert(size_of(wlr_drm_lease_device_v1) == 136);
+#assert(align_of(wlr_drm_lease_device_v1) == 8);
+#assert(offset_of(wlr_drm_lease_device_v1, "resources") == 0);
+#assert(offset_of(wlr_drm_lease_device_v1, "global") == 16);
+#assert(offset_of(wlr_drm_lease_device_v1, "manager") == 24);
+#assert(offset_of(wlr_drm_lease_device_v1, "backend") == 32);
+#assert(offset_of(wlr_drm_lease_device_v1, "connectors") == 40);
+#assert(offset_of(wlr_drm_lease_device_v1, "leases") == 56);
+#assert(offset_of(wlr_drm_lease_device_v1, "requests") == 72);
+#assert(offset_of(wlr_drm_lease_device_v1, "link") == 88);
+#assert(offset_of(wlr_drm_lease_device_v1, "data") == 104);
+#assert(offset_of(wlr_drm_lease_device_v1, "WLR_PRIVATE") == 112);
+#assert(size_of(wlr_drm_lease_v1) == 72);
+#assert(align_of(wlr_drm_lease_v1) == 8);
+#assert(offset_of(wlr_drm_lease_v1, "resource") == 0);
+#assert(offset_of(wlr_drm_lease_v1, "drm_lease") == 8);
+#assert(offset_of(wlr_drm_lease_v1, "device") == 16);
+#assert(offset_of(wlr_drm_lease_v1, "link") == 24);
+#assert(offset_of(wlr_drm_lease_v1, "data") == 40);
+#assert(offset_of(wlr_drm_lease_v1, "WLR_PRIVATE") == 48);
+#assert(size_of(wlr_drm_lease_connector_v1) == 72);
+#assert(align_of(wlr_drm_lease_connector_v1) == 8);
+#assert(offset_of(wlr_drm_lease_connector_v1, "resources") == 0);
+#assert(offset_of(wlr_drm_lease_connector_v1, "output") == 16);
+#assert(offset_of(wlr_drm_lease_connector_v1, "device") == 24);
+#assert(offset_of(wlr_drm_lease_connector_v1, "link") == 32);
+#assert(offset_of(wlr_drm_lease_connector_v1, "WLR_PRIVATE") == 48);
+#assert(size_of(wlr_drm_lease_request_v1) == 64);
+#assert(align_of(wlr_drm_lease_request_v1) == 8);
+#assert(offset_of(wlr_drm_lease_request_v1, "resource") == 0);
+#assert(offset_of(wlr_drm_lease_request_v1, "device") == 8);
+#assert(offset_of(wlr_drm_lease_request_v1, "connectors") == 16);
+#assert(offset_of(wlr_drm_lease_request_v1, "n_connectors") == 24);
+#assert(offset_of(wlr_drm_lease_request_v1, "lease_resource") == 32);
+#assert(offset_of(wlr_drm_lease_request_v1, "invalid") == 40);
+#assert(offset_of(wlr_drm_lease_request_v1, "link") == 48);
 #assert(size_of(wlr_ext_foreign_toplevel_list_v1) == 88);
 #assert(align_of(wlr_ext_foreign_toplevel_list_v1) == 8);
 #assert(offset_of(wlr_ext_foreign_toplevel_list_v1, "global") == 0);
@@ -21540,6 +21901,23 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_keyboard_group, "keys") == 400);
 #assert(offset_of(wlr_keyboard_group, "events") == 416);
 #assert(offset_of(wlr_keyboard_group, "data") == 448);
+#assert(size_of(wlr_keyboard_shortcuts_inhibit_manager_v1) == 88);
+#assert(align_of(wlr_keyboard_shortcuts_inhibit_manager_v1) == 8);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibit_manager_v1, "inhibitors") == 0);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibit_manager_v1, "global") == 16);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibit_manager_v1, "events") == 24);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibit_manager_v1, "data") == 56);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibit_manager_v1, "WLR_PRIVATE") == 64);
+#assert(size_of(wlr_keyboard_shortcuts_inhibitor_v1) == 120);
+#assert(align_of(wlr_keyboard_shortcuts_inhibitor_v1) == 8);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "surface") == 0);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "seat") == 8);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "active") == 16);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "resource") == 24);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "link") == 32);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "events") == 48);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "data") == 64);
+#assert(offset_of(wlr_keyboard_shortcuts_inhibitor_v1, "WLR_PRIVATE") == 72);
 #assert(size_of(zwlr_layer_shell_v1_interface) == 16);
 #assert(align_of(zwlr_layer_shell_v1_interface) == 8);
 #assert(offset_of(zwlr_layer_shell_v1_interface, "get_layer_surface") == 0);
@@ -21836,6 +22214,21 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_screencopy_frame_v1, "output") == 80);
 #assert(offset_of(wlr_screencopy_frame_v1, "data") == 88);
 #assert(offset_of(wlr_screencopy_frame_v1, "WLR_PRIVATE") == 96);
+#assert(size_of(wlr_security_context_manager_v1) == 88);
+#assert(align_of(wlr_security_context_manager_v1) == 8);
+#assert(offset_of(wlr_security_context_manager_v1, "global") == 0);
+#assert(offset_of(wlr_security_context_manager_v1, "events") == 8);
+#assert(offset_of(wlr_security_context_manager_v1, "data") == 40);
+#assert(offset_of(wlr_security_context_manager_v1, "WLR_PRIVATE") == 48);
+#assert(size_of(wlr_security_context_v1_state) == 24);
+#assert(align_of(wlr_security_context_v1_state) == 8);
+#assert(offset_of(wlr_security_context_v1_state, "sandbox_engine") == 0);
+#assert(offset_of(wlr_security_context_v1_state, "app_id") == 8);
+#assert(offset_of(wlr_security_context_v1_state, "instance_id") == 16);
+#assert(size_of(wlr_security_context_v1_commit_event) == 16);
+#assert(align_of(wlr_security_context_v1_commit_event) == 8);
+#assert(offset_of(wlr_security_context_v1_commit_event, "state") == 0);
+#assert(offset_of(wlr_security_context_v1_commit_event, "parent_client") == 8);
 #assert(size_of(wlr_single_pixel_buffer_manager_v1) == 32);
 #assert(align_of(wlr_single_pixel_buffer_manager_v1) == 8);
 #assert(offset_of(wlr_single_pixel_buffer_manager_v1, "global") == 0);
@@ -22084,6 +22477,72 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_xdg_toplevel_decoration_v1, "events") == 72);
 #assert(offset_of(wlr_xdg_toplevel_decoration_v1, "data") == 104);
 #assert(offset_of(wlr_xdg_toplevel_decoration_v1, "WLR_PRIVATE") == 112);
+#assert(size_of(wlr_xdg_foreign_registry) == 56);
+#assert(align_of(wlr_xdg_foreign_registry) == 8);
+#assert(offset_of(wlr_xdg_foreign_registry, "exported_surfaces") == 0);
+#assert(offset_of(wlr_xdg_foreign_registry, "events") == 16);
+#assert(offset_of(wlr_xdg_foreign_registry, "WLR_PRIVATE") == 32);
+#assert(size_of(wlr_xdg_foreign_exported) == 88);
+#assert(align_of(wlr_xdg_foreign_exported) == 8);
+#assert(offset_of(wlr_xdg_foreign_exported, "link") == 0);
+#assert(offset_of(wlr_xdg_foreign_exported, "registry") == 16);
+#assert(offset_of(wlr_xdg_foreign_exported, "toplevel") == 24);
+#assert(offset_of(wlr_xdg_foreign_exported, "handle") == 32);
+#assert(offset_of(wlr_xdg_foreign_exported, "events") == 72);
+#assert(size_of(wlr_xdg_foreign_v1) == 128);
+#assert(align_of(wlr_xdg_foreign_v1) == 8);
+#assert(offset_of(wlr_xdg_foreign_v1, "exporter") == 0);
+#assert(offset_of(wlr_xdg_foreign_v1, "importer") == 24);
+#assert(offset_of(wlr_xdg_foreign_v1, "registry") == 48);
+#assert(offset_of(wlr_xdg_foreign_v1, "events") == 56);
+#assert(offset_of(wlr_xdg_foreign_v1, "data") == 72);
+#assert(offset_of(wlr_xdg_foreign_v1, "WLR_PRIVATE") == 80);
+#assert(size_of(wlr_xdg_exported_v1) == 136);
+#assert(align_of(wlr_xdg_exported_v1) == 8);
+#assert(offset_of(wlr_xdg_exported_v1, "base") == 0);
+#assert(offset_of(wlr_xdg_exported_v1, "resource") == 88);
+#assert(offset_of(wlr_xdg_exported_v1, "link") == 96);
+#assert(offset_of(wlr_xdg_exported_v1, "WLR_PRIVATE") == 112);
+#assert(size_of(wlr_xdg_imported_v1) == 72);
+#assert(align_of(wlr_xdg_imported_v1) == 8);
+#assert(offset_of(wlr_xdg_imported_v1, "exported") == 0);
+#assert(offset_of(wlr_xdg_imported_v1, "resource") == 8);
+#assert(offset_of(wlr_xdg_imported_v1, "link") == 16);
+#assert(offset_of(wlr_xdg_imported_v1, "children") == 32);
+#assert(offset_of(wlr_xdg_imported_v1, "WLR_PRIVATE") == 48);
+#assert(size_of(wlr_xdg_imported_child_v1) == 80);
+#assert(align_of(wlr_xdg_imported_child_v1) == 8);
+#assert(offset_of(wlr_xdg_imported_child_v1, "imported") == 0);
+#assert(offset_of(wlr_xdg_imported_child_v1, "toplevel") == 8);
+#assert(offset_of(wlr_xdg_imported_child_v1, "link") == 16);
+#assert(offset_of(wlr_xdg_imported_child_v1, "WLR_PRIVATE") == 32);
+#assert(size_of(wlr_xdg_foreign_v2) == 128);
+#assert(align_of(wlr_xdg_foreign_v2) == 8);
+#assert(offset_of(wlr_xdg_foreign_v2, "exporter") == 0);
+#assert(offset_of(wlr_xdg_foreign_v2, "importer") == 24);
+#assert(offset_of(wlr_xdg_foreign_v2, "registry") == 48);
+#assert(offset_of(wlr_xdg_foreign_v2, "events") == 56);
+#assert(offset_of(wlr_xdg_foreign_v2, "data") == 72);
+#assert(offset_of(wlr_xdg_foreign_v2, "WLR_PRIVATE") == 80);
+#assert(size_of(wlr_xdg_exported_v2) == 136);
+#assert(align_of(wlr_xdg_exported_v2) == 8);
+#assert(offset_of(wlr_xdg_exported_v2, "base") == 0);
+#assert(offset_of(wlr_xdg_exported_v2, "resource") == 88);
+#assert(offset_of(wlr_xdg_exported_v2, "link") == 96);
+#assert(offset_of(wlr_xdg_exported_v2, "WLR_PRIVATE") == 112);
+#assert(size_of(wlr_xdg_imported_v2) == 72);
+#assert(align_of(wlr_xdg_imported_v2) == 8);
+#assert(offset_of(wlr_xdg_imported_v2, "exported") == 0);
+#assert(offset_of(wlr_xdg_imported_v2, "resource") == 8);
+#assert(offset_of(wlr_xdg_imported_v2, "link") == 16);
+#assert(offset_of(wlr_xdg_imported_v2, "children") == 32);
+#assert(offset_of(wlr_xdg_imported_v2, "WLR_PRIVATE") == 48);
+#assert(size_of(wlr_xdg_imported_child_v2) == 80);
+#assert(align_of(wlr_xdg_imported_child_v2) == 8);
+#assert(offset_of(wlr_xdg_imported_child_v2, "imported") == 0);
+#assert(offset_of(wlr_xdg_imported_child_v2, "toplevel") == 8);
+#assert(offset_of(wlr_xdg_imported_child_v2, "link") == 16);
+#assert(offset_of(wlr_xdg_imported_child_v2, "WLR_PRIVATE") == 32);
 #assert(size_of(wlr_xdg_output_v1) == 112);
 #assert(align_of(wlr_xdg_output_v1) == 8);
 #assert(offset_of(wlr_xdg_output_v1, "manager") == 0);
