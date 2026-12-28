@@ -105,6 +105,14 @@ main :: () {
         check(*jl, "(+ 1", "ERR line 1: unclosed list");
         check(*jl, "\"abc", "ERR line 1: unclosed string");
         check(*jl, ")", "ERR line 1: stray ')'");
+        check(*jl, "]", "ERR line 1: stray ']'");
+        check(*jl, "}", "ERR line 1: stray '}'");
+        check(*jl, "[1 2 3]", "(1 2 3)");
+        check(*jl, "[0 0 160 90 mm]", "(0 0 160 90 mm)");
+        check(*jl, "(setcar [1 2] 9)", "ERR line 1: cannot mutate quoted pair");
+        check(*jl, "(= w 160) (= h 90) {0 0 w h 'mm}", "(0 0 160 90 mm)");
+        check(*jl, "(+ 1 2]", "ERR line 1: mismatched delimiter");
+        check(*jl, "[1 2)", "ERR line 1: mismatched delimiter");
 
         // Step & depth limits (tail recursion now hits max_steps instead of max_depth)
         jl.max_steps = 1000;
@@ -197,6 +205,13 @@ main :: () {
         // 4. String escaping round-trip, large-float %, backtrace
         check(*jl, "\"a\\nb\\rc\\td\\\\e\\\"f\"", "\"a\\nb\\rc\\td\\\\e\\\"f\"");
         check(*jl, "\"abc\\", "ERR line 1: unclosed string");
+        check(*jl, "::::", "\"\"");
+        check(*jl, "::a\\nb 'c' \"d\" | e::", "\"a\\\\nb 'c' \\\"d\\\" | e\"");
+        check(*jl, "::mandor-jaluk \"(dpms (quote off))\"::", "\"mandor-jaluk \\\"(dpms (quote off))\\\"\"");
+        check(*jl, "::xhost +SI:localuser:root::", "\"xhost +SI:localuser:root\"");
+        check(*jl, "::unclosed", "ERR line 1: unclosed raw string");
+        check(*jl, "::unclosed:", "ERR line 1: unclosed raw string");
+        check(*jl, "':foo", ":foo");
         check(*jl, "(% -7 3)", "-1");
         check(*jl, "(% 36893488147419103232 3)", "2");
         check(*jl, "(is (% 5 0) (% 5 0))", "nil");

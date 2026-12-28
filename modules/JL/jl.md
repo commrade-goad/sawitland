@@ -90,7 +90,7 @@ A `(fn ...)` captures the exact `next_env` linked list that was active when the 
 | `nil` | False and empty list | `nil` |
 | `number` | IEEE-754 `float64` (decimal or `0x` hex integer) | `42`, `-3.5`, `0x5b8cccff` |
 | `symbol` | Interned name (or uninterned via `gensym`) | `foo`, `+`, `t` |
-| `string` | Immutable byte string (`\n`, `\r`, `\t`, `\\`, `\"` escapes) | `"hello\n"` |
+| `string` | Immutable byte string (`\n`, `\r`, `\t`, `\\`, `\"` escapes), or raw `::...::` (no escapes) | `"hello\n"`, `::a "b"::` |
 | `pair` | Cons cell `(car . cdr)` | `'(1 2 3)`, `'(a . b)` |
 | `function` | User closure created with `fn` | `(fn (a b) (+ a b))` |
 | `macro` | AST transformer created with `mac` | `(mac (c . b) ...)` |
@@ -111,7 +111,8 @@ A `(fn ...)` captures the exact `next_env` linked list that was active when the 
 | `(while cond body...)` | Loops while `cond` is non-`nil`. Body runs in a fresh `do` scope each turn. Always returns `nil`. |
 | `(fn params body...)` | Creates a closure. `params` can be `(a b)`, `(a . rest)`, or `args`. Last body form is tail-call optimized. |
 | `(mac params body...)` | Creates a macro. Receives unevaluated argument forms; returns a new form evaluated in the caller's environment. |
-| `(quote x)` / `'x` | Returns `x` unevaluated. Quoted pairs are marked **immutable** (`setcar`/`setcdr` fail on them). |
+| `(quote x)` / `'x` / `[e1 e2 ...]` | Returns `x` unevaluated (`[...]` expands to `(quote (...))`). Quoted pairs are marked **immutable** (`setcar`/`setcdr` fail on them). |
+| `(list e1 e2 ...)` / `{e1 e2 ...}` | Evaluates elements and returns a proper list (`{...}` expands to `(list ...)`). |
 | `` `x `` / `(quasiquote x)` | Like `quote`, except `,expr` evaluates `expr` and `,@expr` splices a list into the enclosing list. Supports nesting. |
 
 ## 6. Built-in Primitives

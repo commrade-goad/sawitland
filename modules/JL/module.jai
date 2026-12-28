@@ -91,6 +91,7 @@ Jl :: struct {
     empty_object: Jl_Object;
     true_symbol: *Jl_Object;
     sym_quote:            *Jl_Object;
+    sym_list:             *Jl_Object;
     sym_quasiquote:       *Jl_Object;
     sym_unquote:          *Jl_Object;
     sym_unquote_splicing: *Jl_Object;
@@ -117,6 +118,7 @@ jl_init :: (jl: *Jl) {
     jl_set(jl, jl.true_symbol, jl.true_symbol);
 
     jl.sym_quote            = jl_symbol(jl, "quote");
+    jl.sym_list             = jl_symbol(jl, "list");
     jl.sym_quasiquote       = jl_symbol(jl, "quasiquote");
     jl.sym_unquote          = jl_symbol(jl, "unquote");
     jl.sym_unquote_splicing = jl_symbol(jl, "unquote-splicing");
@@ -324,6 +326,14 @@ jl_read :: (jl: *Jl, reader: *Jl_Reader) -> *Jl_Object {
         jl_fail(jl, "stray ')'");
         return null;
     }
+    if object == *close_bracket {
+        jl_fail(jl, "stray ']'");
+        return null;
+    }
+    if object == *close_brace {
+        jl_fail(jl, "stray '}'");
+        return null;
+    }
     return object;
 }
 
@@ -461,7 +471,9 @@ PRIM_NAMES :: string.[
     "list", "not", "is", "atom", "gensym", "print", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "concat", "printf", "sprintf",
 ];
 
-close_paren: Jl_Object;  // What read returns for ")".
+close_paren:   Jl_Object;  // What read returns for ")".
+close_bracket: Jl_Object;  // What read returns for "]".
+close_brace:   Jl_Object;  // What read returns for "}".
 
 reset_error :: (jl: *Jl) {
     jl.failed = false;
@@ -664,7 +676,8 @@ skip_space :: (reader: *Jl_Reader) {
 
 is_delimiter :: (c: u8) -> bool {
     return c == #char " " || c == #char "\t" || c == #char "\r" || c == #char "\n" ||
-        c == #char "(" || c == #char ")" || c == #char ";" ||
+        c == #char "(" || c == #char ")" || c == #char "[" || c == #char "]" ||
+        c == #char "{" || c == #char "}" || c == #char ";" ||
         c == #char "`" || c == #char "," || c == 0;
 }
 
@@ -692,12 +705,30 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
         case #char ")";
         return *close_paren;
 
-        case #char "(";
+        case #char "]";
+        return *close_bracket;
+
+        case #char "}";
+        return *close_brace;
+
+        case #char "("; #through;
+        case #char "["; #through;
+        case #char "{";
+        closer := ifx c == #char "(" then *close_paren else ifx c == #char "[" then *close_bracket else *close_brace;
         result := jl_nil(jl);
         tail   := *result;
         while true {
             item := read(jl, reader, depth + 1);
-            if item == *close_paren  return result;
+            if item == closer {
+                if c == #char "["  return make_tagged_form(jl, jl.sym_quote, result, line);
+                if c == #char "{"  return jl_cons(jl, jl.sym_list, result);
+                return result;
+            }
+            if item == *close_paren || item == *close_bracket || item == *close_brace {
+                jl.line = line;
+                jl_fail(jl, "mismatched delimiter");
+                return null;
+            }
             if !item {
                 jl.line = line;
                 jl_fail(jl, "unclosed list");
@@ -705,7 +736,7 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
             }
             if item.type == .SYMBOL && item.symbol.name == "." {
                 last := read(jl, reader, depth + 1);
-                if !last || last == *close_paren {
+                if !last || last == *close_paren || last == *close_bracket || last == *close_brace {
                     jl_fail(jl, "nothing after '.'");
                     return null;
                 }
@@ -770,6 +801,27 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
             append(*builder, cast(u8) next);
         }
         return jl_string(jl, builder_to_string(*builder,, temp));
+
+        case #char ":";
+        if peek(reader) == #char ":" {
+            take(reader);
+            builder: String_Builder;
+            builder.allocator = temp;
+            while true {
+                if reader.at >= reader.text.count {
+                    jl.line = line;
+                    jl_fail(jl, "unclosed raw string");
+                    return null;
+                }
+                next := take(reader);
+                if next == #char ":" && peek(reader) == #char ":" {
+                    take(reader);
+                    break;
+                }
+                append(*builder, cast(u8) next);
+            }
+            return jl_string(jl, builder_to_string(*builder,, temp));
+        }
     }
 
     start := reader.at - 1;
