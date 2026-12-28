@@ -42,6 +42,7 @@ Jl_Object :: struct {
     type:      Jl_Type;
     marked:    bool;
     immutable: bool;  // Set on quoted literal pairs so setcar/setcdr cannot mutate code.
+    keyword:   bool;  // Leading ':' with length > 1; self-evaluating and unassignable.
     line:      s32;   // Where a pair was read from, for error messages.
 
     union {
@@ -221,13 +222,23 @@ jl_symbol :: (jl: *Jl, name: string) -> *Jl_Object {
 
     object := alloc(jl, .SYMBOL);
     object.symbol.name  = copy_string(name,, jl.allocator);
-    object.symbol.value = jl_nil(jl);
+    if name.count > 1 && name[0] == #char ":" {
+        object.keyword      = true;
+        object.symbol.value = object;
+    } else {
+        object.symbol.value = jl_nil(jl);
+    }
     table_set(*jl.symbols, object.symbol.name, object);  // Symbols live as long as `jl`.
     return object;
 }
 
 jl_set :: (jl: *Jl, symbol: *Jl_Object, value: *Jl_Object) {
-    if check(jl, symbol, .SYMBOL)  symbol.symbol.value = value;
+    if !check(jl, symbol, .SYMBOL)  return;
+    if symbol.keyword {
+        jl_fail(jl, "cannot set keyword %", symbol.symbol.name);
+        return;
+    }
+    symbol.symbol.value = value;
 }
 
 jl_define :: (jl: *Jl, name: string, procedure: Jl_Native, data: *void = null) {
@@ -277,9 +288,12 @@ jl_to_number :: (jl: *Jl, object: *Jl_Object) -> float64 {
     return object.number;
 }
 
-// The text of a string or the name of a symbol, valid while the object is.
+// The text of a string or the name of a symbol (leading ':' stripped for keywords), valid while the object is.
 jl_to_string :: (jl: *Jl, object: *Jl_Object) -> string {
-    if object.type == .SYMBOL  return object.symbol.name;
+    if object.type == .SYMBOL {
+        if object.keyword  return slice(object.symbol.name, 1, object.symbol.name.count - 1);
+        return object.symbol.name;
+    }
     if !check(jl, object, .STRING)  return "";
     return object.text;
 }
@@ -452,6 +466,15 @@ jl_write :: (builder: *String_Builder, object: *Jl_Object, quoted := false, dept
 
 jl_write_stderr :: (text: string) {
     write_string(text, to_standard_error = true);
+}
+
+jl_to_key :: (jl: *Jl, obj: *Jl_Object) -> string {
+    if obj.type == .SYMBOL && obj.keyword {
+        return slice(obj.symbol.name, 1, obj.symbol.name.count - 1);
+    }
+    if obj.type == .SYMBOL  jl_fail(jl, "expected keyword like :%, got %", obj.symbol.name, obj.symbol.name);
+    else                    jl_fail(jl, "expected keyword");
+    return "";
 }
 
 #scope_file
@@ -721,7 +744,11 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
             item := read(jl, reader, depth + 1);
             if item == closer {
                 if c == #char "["  return make_tagged_form(jl, jl.sym_quote, result, line);
-                if c == #char "{"  return jl_cons(jl, jl.sym_list, result);
+                if c == #char "{" {
+                    call := jl_cons(jl, jl.sym_list, result);
+                    call.line = line;
+                    return call;
+                }
                 return result;
             }
             if item == *close_paren || item == *close_bracket || item == *close_brace {
@@ -751,7 +778,7 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
 
         case #char "'";
         quoted := read(jl, reader, depth + 1);
-        if !quoted || quoted == *close_paren {
+        if !quoted || quoted == *close_paren || quoted == *close_bracket || quoted == *close_brace {
             jl_fail(jl, "stray '''");
             return null;
         }
@@ -759,7 +786,7 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
 
         case #char "`";
         quoted := read(jl, reader, depth + 1);
-        if !quoted || quoted == *close_paren {
+        if !quoted || quoted == *close_paren || quoted == *close_bracket || quoted == *close_brace {
             jl_fail(jl, "stray '`'");
             return null;
         }
@@ -769,7 +796,7 @@ read :: (jl: *Jl, reader: *Jl_Reader, depth: int) -> *Jl_Object {
         is_splice := peek(reader) == #char "@";
         if is_splice  take(reader);
         item := read(jl, reader, depth + 1);
-        if !item || item == *close_paren {
+        if !item || item == *close_paren || item == *close_bracket || item == *close_brace {
             jl_fail(jl, ifx is_splice then "stray ',@'" else "stray ','");
             return null;
         }
@@ -890,8 +917,16 @@ do_list :: (jl: *Jl, list: *Jl_Object, env: *Jl_Object) -> *Jl_Object {
 bind_args :: (jl: *Jl, params: *Jl_Object, args: *Jl_Object, env: *Jl_Object) -> *Jl_Object {
     while params.type != .NIL && !jl.failed {
         if params.type != .PAIR {  // (fn (a . rest) ...) or (fn args ...)
+            if params.type == .SYMBOL && params.keyword {
+                jl_fail(jl, "cannot bind keyword %", params.symbol.name);
+                break;
+            }
             push(jl, env);
             env = jl_cons(jl, jl_cons(jl, params, args), env);
+            break;
+        }
+        if params.pair.car.type == .SYMBOL && params.pair.car.keyword {
+            jl_fail(jl, "cannot bind keyword %", params.pair.car.symbol.name);
             break;
         }
         push(jl, env);
@@ -1059,6 +1094,10 @@ eval :: (jl: *Jl, object: *Jl_Object, env: *Jl_Object, new_env: **Jl_Object) -> 
             closure  := function.pair.car;
             rest     := function.pair.cdr;
             next_env := bind_args(jl, rest.pair.car, values, closure);
+            if jl.failed {
+                record_trace(jl, curr_obj, frame_name);
+                break;
+            }
             body     := rest.pair.cdr;
             if body.type == .NIL {
                 jl_restore(jl, outer_save);
@@ -1302,16 +1341,24 @@ control :: (jl: *Jl, prim: Jl_Prim, args: *Jl_Object, env: *Jl_Object, new_env: 
     if prim == {
         case .LET;
         symbol := jl_next_arg(jl, *args);
-        if check(jl, symbol, .SYMBOL) && new_env {
-            value := next_value(jl, *args, env);
-            new_env.* = jl_cons(jl, jl_cons(jl, symbol, value), env);
+        if check(jl, symbol, .SYMBOL) {
+            if symbol.keyword {
+                jl_fail(jl, "cannot bind keyword %", symbol.symbol.name);
+            } else if new_env {
+                value := next_value(jl, *args, env);
+                new_env.* = jl_cons(jl, jl_cons(jl, symbol, value), env);
+            }
         }
 
         case .SET;
         symbol := jl_next_arg(jl, *args);
         if check(jl, symbol, .SYMBOL) {
-            value := next_value(jl, *args, env);
-            lookup(symbol, env).* = value;
+            if symbol.keyword {
+                jl_fail(jl, "cannot set keyword %", symbol.symbol.name);
+            } else {
+                value := next_value(jl, *args, env);
+                lookup(symbol, env).* = value;
+            }
         }
 
         case .FN; #through;

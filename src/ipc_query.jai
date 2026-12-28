@@ -41,7 +41,7 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         for SETTINGS  put(*p, it, setting(jl, it));
         return finish(*p);
     }
-    name := jl_to_string(jl, jl_next_arg(jl, *args));
+    name := jl_to_key(jl, jl_next_arg(jl, *args));
     if jl.failed  return jl_nil(jl);
     if name == "input" && !jl_is_nil(args) {
         target := jl_to_string(jl, jl_next_arg(jl, *args));
@@ -108,7 +108,7 @@ input_value :: (jl: *Jl, s: *Input_Settings, name: string) -> *Jl_Object {
         case "map-from-region";
             r := s.map_from_region;
             if !r.set  return result;
-            if r.mm  result = jl_cons(jl, jl_symbol(jl, "mm"), result);
+            if r.mm  result = jl_cons(jl, jl_symbol(jl, ":mm"), result);
             for < float64.[r.x1, r.y1, r.x2, r.y2]  result = jl_cons(jl, real(jl, it), result);
             return result;
         case "calibration-matrix";
@@ -117,7 +117,7 @@ input_value :: (jl: *Jl, s: *Input_Settings, name: string) -> *Jl_Object {
         case;
             list := pointer_settings(jl, *s.pointer);
             while list.type == .PAIR {
-                if list.pair.car.symbol.name == name  return jl_car(jl, list.pair.cdr);
+                if jl_to_string(jl, list.pair.car) == name  return jl_car(jl, list.pair.cdr);
                 list = jl_cdr(jl, list.pair.cdr);
             }
     }
@@ -234,12 +234,14 @@ parse_filter :: (jl: *Jl, args: *Jl_Object, flags: [] string, takes_tag := false
             if number < 1 || number > MAX_TAGS  jl_fail(jl, "no tag %", number);
             else                                filter.tag = number;
         } else if value.type == .SYMBOL {
+            flag := jl_to_key(jl, value);
+            if jl.failed  break;
             found := false;
-            for flags  if it == value.symbol.name {
+            for flags  if it == flag {
                 filter.flags |= cast(u32) 1 << cast(u32) it_index;
                 found = true;
             }
-            if !found  jl_fail(jl, "no filter '%", value.symbol.name);
+            if !found  jl_fail(jl, "no filter '%'", value.symbol.name);
         } else {
             jl_fail(jl, "cannot filter by that");
         }
@@ -374,7 +376,12 @@ write_json :: (builder: *String_Builder, jl: *Jl, value: *Jl_Object, depth: int)
             write_json_string(builder, value.text);
         case .SYMBOL;
             if value == jl_bool(jl, true)  append(builder, "true");
-            else                           write_json_string(builder, value.symbol.name);
+            else {
+                name := ifx value.keyword then
+                        slice(value.symbol.name, 1, value.symbol.name.count - 1)
+                        else value.symbol.name;
+                write_json_string(builder, name);
+            }
         case .PAIR;
             object := is_plist(jl, value);
             append(builder, ifx object then "{" else "[");
@@ -884,7 +891,16 @@ plist :: (jl: *Jl) -> Plist {
 }
 
 put :: (p: *Plist, name: string, value: *Jl_Object) {
-    array_add(*p.items, jl_symbol(p.jl, name), value);
+    buf: [64] u8 = ---;
+    key: string = ---;
+    if name.count < buf.count {
+        buf[0] = #char ":";
+        if name.count  memcpy(buf.data + 1, name.data, name.count);
+        key = .{name.count + 1, buf.data};
+    } else {
+        key = tprint(":%", name);
+    }
+    array_add(*p.items, jl_symbol(p.jl, key), value);
 }
 
 put :: (p: *Plist, name: string, value: bool) {

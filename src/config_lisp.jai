@@ -272,7 +272,7 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
 // (set 'gap 10)
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     loader := cast(*Loader) data;
-    name  := jl_to_string(jl, jl_next_arg(jl, *args));
+    name  := jl_to_key(jl, jl_next_arg(jl, *args));
     value := jl_next_arg(jl, *args);
     if !jl.failed  set_setting(jl, loader.config, name, value);
     return jl_nil(jl);
@@ -352,7 +352,7 @@ native_input :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     device := target && !array_find(INPUT_TYPES, target);
 
     while !jl_is_nil(args) && !jl.failed {
-        name  := jl_to_string(jl, jl_next_arg(jl, *args));
+        name  := jl_to_key(jl, jl_next_arg(jl, *args));
         value := jl_next_arg(jl, *args);
         if jl.failed  break;
 
@@ -521,7 +521,7 @@ native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         mods |= mod;
     }
     fingers, ok, rest := string_to_int(parts[parts.count - 2]);
-    gesture := cast(Gesture) choice(jl, jl_symbol(jl, parts[parts.count - 1]), GESTURES);
+    gesture := cast(Gesture) choice(jl, jl_string(jl, parts[parts.count - 1]), GESTURES);
     // libinput swipes with 3 fingers or more, and pinches with 2 or more.
     minimum := ifx gesture == .IN || gesture == .OUT then 2 else 3;
     if !ok || rest.count || fingers < minimum || fingers > 5  jl_fail(jl, "% fingers cannot do that", parts[parts.count - 2]);
@@ -537,7 +537,7 @@ native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     rule: Rule;
     while !jl_is_nil(args) && !jl.failed {
-        key   := jl_to_string(jl, jl_next_arg(jl, *args));
+        key   := jl_to_key(jl, jl_next_arg(jl, *args));
         value := jl_next_arg(jl, *args);
         if jl.failed  break;
         if key == {
@@ -599,7 +599,7 @@ parse_monitor :: (jl: *Jl, c: *Config, args: *Jl_Object, base: Monitor_Rule) -> 
     degrees := (cast(int) base.transform & 3) * 90;
     flipped := (cast(int) base.transform & 4) != 0;
     while !jl_is_nil(args) && !jl.failed {
-        key   := jl_to_string(jl, jl_next_arg(jl, *args));
+        key   := jl_to_key(jl, jl_next_arg(jl, *args));
         value := jl_next_arg(jl, *args);
         if jl.failed  break;
         if key == {
@@ -645,7 +645,7 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
     action: Action;
     argument: Argument;
     kind := Kind.NONE;
-    name := jl_to_string(jl, jl_next_arg(jl, args));
+    name := jl_to_key(jl, jl_next_arg(jl, args));
     if jl.failed  return action, argument;
 
     for ACTIONS {
@@ -754,7 +754,7 @@ tablet_region :: (jl: *Jl, object: *Jl_Object) -> Tablet_Region {
     rest := numbers(jl, object, v, 0, 100000);
     mm := false;
     if !jl.failed && !jl_is_nil(rest) {
-        unit := jl_to_string(jl, jl_next_arg(jl, *rest));
+        unit := jl_to_key(jl, jl_next_arg(jl, *rest));
         if !jl.failed && (unit != "mm" || !jl_is_nil(rest))  jl_fail(jl, "only mm can follow the two corners");
         mm = true;
     }
@@ -800,6 +800,10 @@ number :: (jl: *Jl, object: *Jl_Object, low: float64, high: float64) -> float64 
 }
 
 choice :: (jl: *Jl, object: *Jl_Object, table: [] Named) -> int {
+    if object.type == .SYMBOL && !object.keyword {
+        jl_fail(jl, "expected string or keyword like :%, got %", object.symbol.name, object.symbol.name);
+        return table[0].value;
+    }
     name := jl_to_string(jl, object);
     for table  if it.name == name  return it.value;
     names: [..] string;

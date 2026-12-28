@@ -8,7 +8,7 @@ It shares a single namespace for functions, primitives, globals, and locals. Unl
 
 1. **Truthiness:** Only `nil` is false. Everything else (`t`, `0`, `""`, pairs, functions, pointers) is true. `nil` is also the empty list.
 
-2. **Atoms evaluate to themselves:** Numbers, strings, `nil`, functions, macros, primitives, and pointers evaluate to themselves.
+2. **Atoms evaluate to themselves:** Numbers, strings, keywords (`:foo`), `nil`, functions, macros, primitives, and pointers evaluate to themselves.
 
 3. **Symbols look up bindings:** A symbol walks the current local environment linked list from innermost to outermost, comparing **symbol pointers**. If not found, it reads the symbol's global value slot.
 
@@ -89,7 +89,7 @@ A `(fn ...)` captures the exact `next_env` linked list that was active when the 
 | :--- | :--- | :--- |
 | `nil` | False and empty list | `nil` |
 | `number` | IEEE-754 `float64` (decimal or `0x` hex integer) | `42`, `-3.5`, `0x5b8cccff` |
-| `symbol` | Interned name (or uninterned via `gensym`) | `foo`, `+`, `t` |
+| `symbol` | Interned name (or uninterned via `gensym`). Leading `:` (`name.count > 1`) creates a self-evaluating, immutable **keyword**; `jl_to_string` strips the leading `:`. | `foo`, `+`, `t`, `:spawn` |
 | `string` | Immutable byte string (`\n`, `\r`, `\t`, `\\`, `\"` escapes), or raw `::...::` (no escapes) | `"hello\n"`, `::a "b"::` |
 | `pair` | Cons cell `(car . cdr)` | `'(1 2 3)`, `'(a . b)` |
 | `function` | User closure created with `fn` | `(fn (a b) (+ a b))` |

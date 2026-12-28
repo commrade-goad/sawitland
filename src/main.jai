@@ -1,4 +1,4 @@
-VERSION :: "0.0.2";
+VERSION :: "0.0.3";
 
 main :: () {
     startup_command, config_file: string;

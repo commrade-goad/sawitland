@@ -1,7 +1,11 @@
+; -*- mode: scheme -*-
+
 ; sawitland config. Copy to ~/.config/sawitland/config.jlisp; saving applies it.
 ; Every setting and binding is here, at its default.
 ;
-; JL in short: (= name value) assigns, t is true, nil is false, (is a b) compares.
+; JL in short: (= name value) assigns, t is true, nil is false, (is a b) compares,
+; :name is a keyword, [...] is a quoted list, {...} evaluates elements,
+; and ::...:: is a raw string with no escapes.
 ; A color is 0xRRGGBBAA, or "RRGGBB" / "#RRGGBBAA" as a string.
 
 ; Start from nothing: what is bound below is all there is, number keys included.
@@ -14,191 +18,191 @@
 
 ;; Autostart. exec-once runs once; exec runs again on every reload.
 ; (exec-once "waybar")
-; (exec-once "swaybg -i ~/wall.png")
-; (exec "notify-send sawitland 'config loaded'")
+; (exec-once ::swaybg -i ~/wall.png::)
+; (exec ::notify-send sawitland 'config loaded'::)
 
 ;; Look
-(set 'border-width     2)
-(set 'gap              6)
-(set 'root-color       0x1c1c21ff)
-(set 'border-normal    0x45454cff)
-(set 'border-focused   0x5c8cccff)
-(set 'border-urgent    0xcc4c4cff)
-(set 'fullscreen-color 0x000000ff)
-(set 'locked-color     0x1a1a1aff)
-(set 'cursor-size      24)
-(set 'cursor-theme     "")      ; "Adwaita"; "" takes XCURSOR_THEME
+(set :border-width     2)
+(set :gap              6)
+(set :root-color       0x1c1c21ff)
+(set :border-normal    0x45454cff)
+(set :border-focused   0x5c8cccff)
+(set :border-urgent    0xcc4c4cff)
+(set :fullscreen-color 0x000000ff)
+(set :locked-color     0x1a1a1aff)
+(set :cursor-size      24)
+(set :cursor-theme     "")      ; "Adwaita"; "" takes XCURSOR_THEME
 
 ;; Behaviour
-(set 'mod           "super")   ; "alt" "super" "ctrl" "shift"
-(set 'master-factor 0.55)    ; 0.1 to 0.9
-(set 'master-count  1)
-(set 'tag-count     9)       ; how many view-step goes through, up to 31
-(set 'focus-on-activation nil) ; jump to a window that asks for attention
-(set 'snap          32)      ; how close a dragged window sticks to an edge
-(set 'sloppy-focus  t)       ; focus follows the pointer
-(set 'allow-tearing t)       ; only for a fullscreen window that asks
+(set :mod           "super")   ; "alt" "super" "ctrl" "shift"
+(set :master-factor 0.55)    ; 0.1 to 0.9
+(set :master-count  1)
+(set :tag-count     9)       ; how many view-step goes through, up to 31
+(set :focus-on-activation nil) ; jump to a window that asks for attention
+(set :snap          32)      ; how close a dragged window sticks to an edge
+(set :sloppy-focus  t)       ; focus follows the pointer
+(set :allow-tearing t)       ; only for a fullscreen window that asks
 
 ;; Input, per kind of device: "keyboard" "touchpad" "mouse", or "" for all of them.
 ;; A device ignores what it cannot do.
 
 ;; "" takes XKB_DEFAULT_LAYOUT and friends from the environment.
 (input "keyboard"
-  'xkb-rules    ""
-  'xkb-model    ""
-  'xkb-layout   ""        ; "us,de"
-  'xkb-variant  ""
-  'xkb-options  ""        ; "ctrl:nocaps"
-  'repeat-rate  35        ; per second
-  'repeat-delay 250)      ; milliseconds
+  :xkb-rules    ""
+  :xkb-model    ""
+  :xkb-layout   ""        ; "us,de"
+  :xkb-variant  ""
+  :xkb-options  ""        ; "ctrl:nocaps"
+  :repeat-rate  35        ; per second
+  :repeat-delay 250)      ; milliseconds
 
 (input "touchpad"
-  'tap-to-click         t
-  'tap-and-drag         t
-  'drag-lock            nil
-  'tap-button-map       "lrm"           ; fingers 1 2 3: "lrm" "lmr"
-  'natural-scroll       t
-  'disable-while-typing t
-  'left-handed          nil
-  'middle-emulation     nil             ; left and right together
-  'scroll-method        "2fg"           ; "none" "2fg" "edge" "button"
-  'click-method         "default"       ; "default" "none" "button-areas" "clickfinger"
-  'send-events          "enabled"       ; "enabled" "disabled" "disabled-on-external-mouse"
-  'accel-profile        "adaptive"      ; "adaptive" "flat"
-  'accel-speed          0              ; -1 to 1
-  'scroll-factor        1)              ; 0.1 to 10, scroll speed
+  :tap-to-click         t
+  :tap-and-drag         t
+  :drag-lock            nil
+  :tap-button-map       "lrm"           ; fingers 1 2 3: "lrm" "lmr"
+  :natural-scroll       t
+  :disable-while-typing t
+  :left-handed          nil
+  :middle-emulation     nil             ; left and right together
+  :scroll-method        "2fg"           ; "none" "2fg" "edge" "button"
+  :click-method         "default"       ; "default" "none" "button-areas" "clickfinger"
+  :send-events          "enabled"       ; "enabled" "disabled" "disabled-on-external-mouse"
+  :accel-profile        "adaptive"      ; "adaptive" "flat"
+  :accel-speed          0              ; -1 to 1
+  :scroll-factor        1)              ; 0.1 to 10, scroll speed
 
 ;; Mice and trackpoints take the same names.
 (input "mouse"
-  'natural-scroll   nil
-  'left-handed      nil
-  'middle-emulation nil
-  'accel-profile    "adaptive"
-  'accel-speed      0
-  'scroll-factor    1)
+  :natural-scroll   nil
+  :left-handed      nil
+  :middle-emulation nil
+  :accel-profile    "adaptive"
+  :accel-speed      0
+  :scroll-factor    1)
 
 ;; Programs and session
-(bind "Mod+Return"         'spawn terminal)
-(bind "Mod+p"              'spawn launcher)
-(bind "Mod+e"              'spawn editor)
-(bind "Mod+Shift+q"        'quit)
-(bind "Ctrl+Alt+BackSpace" 'quit)
+(bind "Mod+Return"         :spawn terminal)
+(bind "Mod+p"              :spawn launcher)
+(bind "Mod+e"              :spawn editor)
+(bind "Mod+Shift+q"        :quit)
+(bind "Ctrl+Alt+BackSpace" :quit)
 
 ;; Windows
-(bind "Mod+j"            'focus-next 1)
-(bind "Mod+k"            'focus-next -1)
-(bind "Mod+Shift+j"      'move-in-stack 1)
-(bind "Mod+Shift+k"      'move-in-stack -1)
-(bind "Mod+Shift+Return" 'zoom)
-(bind "Mod+Shift+c"      'close)
-(bind "Mod+Shift+space"  'toggle-floating)
+(bind "Mod+j"            :focus-next 1)
+(bind "Mod+k"            :focus-next -1)
+(bind "Mod+Shift+j"      :move-in-stack 1)
+(bind "Mod+Shift+k"      :move-in-stack -1)
+(bind "Mod+Shift+Return" :zoom)
+(bind "Mod+Shift+c"      :close)
+(bind "Mod+Shift+space"  :toggle-floating)
 ;; Takes the bindings back from a virtual machine or remote desktop, and hands them over again.
-(bind "Mod+Shift+Escape" 'toggle-shortcuts-inhibit)
-(bind "Mod+Shift+f"      'toggle-fullscreen)
-; (bind "Mod+Shift+o" 'dpms "toggle")   ; or "off" / "on", with an output name after it for one monitor
+(bind "Mod+Shift+Escape" :toggle-shortcuts-inhibit)
+(bind "Mod+Shift+f"      :toggle-fullscreen)
+; (bind "Mod+Shift+o" :dpms "toggle")   ; or "off" / "on", with an output name after it for one monitor
 
 ;; Layout
-(bind "Mod+h"     'mfact -0.05)
-(bind "Mod+l"     'mfact 0.05)
-(bind "Mod+i"     'nmaster 1)
-(bind "Mod+d"     'nmaster -1)
-(bind "Mod+t"     'layout "tile")
-(bind "Mod+m"     'layout "monocle")
-(bind "Mod+f"     'layout "floating")
-(bind "Mod+space" 'layout)              ; the previous one
+(bind "Mod+h"     :mfact -0.05)
+(bind "Mod+l"     :mfact 0.05)
+(bind "Mod+i"     :nmaster 1)
+(bind "Mod+d"     :nmaster -1)
+(bind "Mod+t"     :layout "tile")
+(bind "Mod+m"     :layout "monocle")
+(bind "Mod+f"     :layout "floating")
+(bind "Mod+space" :layout)              ; the previous one
 
 ;; Monitors: "left" "right" "up" "down"
-(bind "Mod+comma"        'focus-output "left")
-(bind "Mod+period"       'focus-output "right")
-(bind "Mod+Shift+comma"  'move-to-output "left")
-(bind "Mod+Shift+period" 'move-to-output "right")
+(bind "Mod+comma"        :focus-output "left")
+(bind "Mod+period"       :focus-output "right")
+(bind "Mod+Shift+comma"  :move-to-output "left")
+(bind "Mod+Shift+period" :move-to-output "right")
 
 ;; Tags
-(bind "Mod+Tab"     'view)              ; the previous ones
-(bind "Mod+0"       'view "all")
-(bind "Mod+Shift+0" 'tag "all")
+(bind "Mod+Tab"     :view)              ; the previous ones
+(bind "Mod+0"       :view "all")
+(bind "Mod+Shift+0" :tag "all")
 
 (= n 1)
 (while (<= n 9)
-  (bind (concat "Mod+" n)            'view n)
-  (bind (concat "Mod+Shift+" n)      'tag n)
-  (bind (concat "Mod+Ctrl+" n)       'toggle-view n)
-  (bind (concat "Mod+Ctrl+Shift+" n) 'toggle-tag n)
+  (bind (concat "Mod+" n)            :view n)
+  (bind (concat "Mod+Shift+" n)      :tag n)
+  (bind (concat "Mod+Ctrl+" n)       :toggle-view n)
+  (bind (concat "Mod+Ctrl+Shift+" n) :toggle-tag n)
   (= n (+ n 1)))
 
 ;; Mouse: "Left" "Right" "Middle" "Side" "Extra"
-(mouse "Mod+Left"   'move)
-(mouse "Mod+Middle" 'toggle-floating)
-(mouse "Mod+Right"  'resize)
+(mouse "Mod+Left"   :move)
+(mouse "Mod+Middle" :toggle-floating)
+(mouse "Mod+Right"  :resize)
 
 ;; Media keys, any xkb key name works. bind-locked also works on the lock screen (spawn and dpms only).
-; (bind-locked "XF86AudioRaiseVolume"  'spawn "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")
-; (bind-locked "XF86AudioLowerVolume"  'spawn "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")
-; (bind-locked "XF86AudioMute"         'spawn "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
-; (bind-locked "XF86MonBrightnessUp"   'spawn "brightnessctl set 5%+")
-; (bind-locked "XF86MonBrightnessDown" 'spawn "brightnessctl set 5%-")
+; (bind-locked "XF86AudioRaiseVolume"  :spawn ::wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+::)
+; (bind-locked "XF86AudioLowerVolume"  :spawn ::wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-::)
+; (bind-locked "XF86AudioMute"         :spawn ::wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle::)
+; (bind-locked "XF86MonBrightnessUp"   :spawn ::brightnessctl set 5%+::)
+; (bind-locked "XF86MonBrightnessDown" :spawn ::brightnessctl set 5%-::)
 
 ;; Tags 10 to 31 have no built in keys:
-; (bind "Mod+Shift+minus" 'tag 10)
-; (bind "Mod+minus"       'toggle-view 10)
+; (bind "Mod+Shift+minus" :tag 10)
+; (bind "Mod+minus"       :toggle-view 10)
 
 ;; Keep a window on every tag
-; (bind "Mod+Shift+w" 'toggle-sticky)
+; (bind "Mod+Shift+w" :toggle-sticky)
 
-// Global scroll bindings: always swallowed before clients or bars see them.
-// Avoid binding without a modifier (or with Ctrl/Shift, which apps use for zoom/horizontal scroll);
-// stick to Mod/Super (or Alt if your apps don't bind it).
+;; Global scroll bindings: always swallowed before clients or bars see them.
+;; Avoid binding without a modifier (or with Ctrl/Shift, which apps use for zoom/horizontal scroll);
+;; stick to Mod/Super (or Alt if your apps don't bind it).
 ;; Scroll wheel: "Up" "Down" "Left" "Right". A touchpad swipe runs it many times.
-; (scroll "Mod+Up"   'focus-next -1)
-; (scroll "Mod+Down" 'focus-next 1)
+; (scroll "Mod+Up"   :focus-next -1)
+; (scroll "Mod+Down" :focus-next 1)
 
 ;; Touchscreen: the monitor it is on. "" trusts what the device says.
-(set 'touch-output "")
+(set :touch-output "")
 ;; Drawing tablet: the monitor it draws on. "" spans all of them.
-(set 'tablet-output "")
+(set :tablet-output "")
 
 ;; Any input takes a device name or identifier from (inputs) in place of a type.
 ; (input "tablet"
-;   'map-to-output      "eDP-1"
-;   'map-from-region    '(0 0 160 90 mm)     ; or fractions: '(0 0 1 0.8)
-;   'map-to-region      '(0 0 1920 1080)     ; in the layout, over the output
-;   'tool-mode          "relative"           ; moves like a mouse
-;   'calibration-matrix '(-1 0 1  0 -1 1))   ; upside down
-; (input "AT Translated Set 2 keyboard" 'xkb-layout "de")
+;   :map-to-output      "eDP-1"
+;   :map-from-region    [0 0 160 90 :mm]     ; or fractions: [0 0 1 0.8] (or {0 0 w h :mm} with vars)
+;   :map-to-region      [0 0 1920 1080]      ; in the layout, over the output
+;   :tool-mode          "relative"           ; moves like a mouse
+;   :calibration-matrix [-1 0 1  0 -1 1])    ; upside down
+; (input "AT Translated Set 2 keyboard" :xkb-layout "de")
 
 ;; Touchpad gestures: fingers, then "left" "right" "up" "down", or "in" "out" to pinch.
 ;; A finger count bound here is kept by sawitland; the others go to applications.
-; (gesture "3+Down" 'quit)
+; (gesture "3+Down" :quit)
 
-; (gesture "3+Left"  'view-step 1)
-; (gesture "3+Right" 'view-step -1)
-; 'view-occupied is view-step over the tags that have windows, like sway's workspace next.
-; (gesture "3+Up"    'toggle-fullscreen)
-; (gesture "4+In"    'close)
+; (gesture "3+Left"  :view-step 1)
+; (gesture "3+Right" :view-step -1)
+; :view-occupied is view-step over the tags that have windows, like sway's workspace next.
+; (gesture "3+Up"    :toggle-fullscreen)
+; (gesture "4+In"    :close)
 
 ;; Window rules. app-id and title match substrings; every matching rule applies.
-;; Keys: 'app-id 'title 'tag 'floating 'sticky 'output (0 is the first monitor)
-;;   'inhibit-idle "open" "visible" "focus" "fullscreen" or "none"
-;;   'border-width in pixels, instead of the setting; dialogs get this one too
-(rule 'app-id "Gimp" 'floating t)
-; (rule 'app-id "firefox" 'tag 9)
-; (rule 'title "Picture-in-Picture" 'floating t)
-; (rule 'inhibit-idle "fullscreen")   ; no 'app-id or 'title: every window
+;; Keys: :app-id :title :tag :floating :sticky :output (0 is the first monitor)
+;;   :inhibit-idle "open" "visible" "focus" "fullscreen" or "none"
+;;   :border-width in pixels, instead of the setting; dialogs get this one too
+(rule :app-id "Gimp" :floating t)
+; (rule :app-id "firefox" :tag 9)
+; (rule :title "Picture-in-Picture" :floating t)
+; (rule :inhibit-idle "fullscreen")   ; no :app-id or :title: every window
 
-;; Monitors. The first whose name matches wins; without 'name it matches all.
-;; Keys: 'name 'scale 'x 'y 'transform (0 90 180 270) 'flipped 'mfact 'nmaster 'layout 'mirror
-;; A mirror shows the output named by 'mirror, scaled to fit, and has no windows of its own.
-;; Without 'x and 'y it is placed automatically.
-;;   'mode "2560x1440@144"   one the monitor offers; add 'custom-mode t to force another
-;;   'modeline "148.50 1920 2008 2052 2200 1080 1084 1089 1125 +hsync +vsync"
-;;   'subpixel "rgb"         "unknown" "none" "rgb" "bgr" "vrgb" "vbgr"
-;;   'scale-filter "smart"   "linear" (default) "nearest" "smart": nearest at whole scales
-;;   'adaptive-sync t        VRR / FreeSync
-;;   'hdr t                  needs WLR_RENDERER=vulkan and an HDR monitor
-;;   'icc "~/display.icc"    needs WLR_RENDERER=vulkan
-; (monitor 'name "eDP-1" 'scale 1.5 'x 0 'y 0)
-; (monitor 'name "HDMI-A-1" 'mirror "eDP-1")
-; (monitor 'name "DP-1" 'transform 90 'x 1920 'y 0 'layout "monocle" 'mfact 0.5 'nmaster 1)
+;; Monitors. The first whose name matches wins; without :name it matches all.
+;; Keys: :name :scale :x :y :transform (0 90 180 270) :flipped :mfact :nmaster :layout :mirror
+;; A mirror shows the output named by :mirror, scaled to fit, and has no windows of its own.
+;; Without :x and :y it is placed automatically.
+;;   :mode "2560x1440@144"   one the monitor offers; add :custom-mode t to force another
+;;   :modeline "148.50 1920 2008 2052 2200 1080 1084 1089 1125 +hsync +vsync"
+;;   :subpixel "rgb"         "unknown" "none" "rgb" "bgr" "vrgb" "vbgr"
+;;   :scale-filter "smart"   "linear" (default) "nearest" "smart": nearest at whole scales
+;;   :adaptive-sync t        VRR / FreeSync
+;;   :hdr t                  needs WLR_RENDERER=vulkan and an HDR monitor
+;;   :icc "~/display.icc"    needs WLR_RENDERER=vulkan
+; (monitor :name "eDP-1" :scale 1.5 :x 0 :y 0)
+; (monitor :name "HDMI-A-1" :mirror "eDP-1")
+; (monitor :name "DP-1" :transform 90 :x 1920 :y 0 :layout "monocle" :mfact 0.5 :nmaster 1)
 
 ;; Split it up if you like, paths are relative to this file.
 ; (require "keys.jlisp")

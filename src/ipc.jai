@@ -5,7 +5,8 @@
 
 IPC_MAX_REQUEST :: 64 * 1024;
 IPC_MAX_CLIENTS :: 16;
-IPC_MAX_STEPS   :: 200_000;  // Runs on the compositor's thread, so a loop must end soon.
+IPC_MAX_STEPS   :: 50_000_000;  // Runs on the IPC VM thread, so long loops never stall frames.
+HOST_MAX_STEPS  :: 200_000;     // Runs on the compositor thread for single native calls.
 IPC_MAX_REPLY   :: 1 << 20;
 
 Ipc_Event :: enum_flags u32 {
@@ -50,7 +51,14 @@ ipc_init :: (display_name: string) {
     socket_path = copy_string(path);
     Posix.setenv("SAWITLAND_SOCKET", c_path, 1);
     listen_source = wl_event_loop_add_fd(server.event_loop, listen_fd, EVENT_READABLE, on_connect, null);
-    interpreter_init();
+    if !interpreter_init() {
+        wl_event_source_remove(listen_source);
+        Posix.close(listen_fd);
+        listen_fd = -1;
+        unlink(temp_c_string(socket_path));
+        free(socket_path);
+        socket_path = "";
+    }
 }
 
 ipc_finish :: () {
@@ -63,7 +71,8 @@ ipc_finish :: () {
     listen_fd = -1;
     unlink(temp_c_string(socket_path));
     free(socket_path);
-    jl_deinit(*interpreter);
+    socket_path = "";
+    interpreter_finish();
 }
 
 ipc_notify :: (events: Ipc_Event) {
@@ -77,11 +86,13 @@ ipc_notify :: (events: Ipc_Event) {
 #scope_file
 
 Client :: struct {
-    fd:     s32;
-    source: *wl_event_source;
+    id:      u64;
+    fd:      s32;
+    source:  *wl_event_source;
     request: [..] u8;
     reply:   string;
     sent:    int;
+    waiting: bool;
 }
 
 listen_fd: s32 = -1;
@@ -91,9 +102,63 @@ clients: [..] *Client;
 subscribers: [..] *Subscriber;
 
 
-// One for all clients, so what one defines the next can use.
-interpreter: Jl;
-printed: String_Builder;
+Ipc_Thread :: #import "Thread";
+
+HOST_CONFIG_FORMS :: string.[
+    "bind", "bind-locked", "input", "unbind", "unbind-all",
+    "mouse", "scroll", "rule", "monitor", "gesture", "set", "reload",
+];
+
+HOST_QUERY_FORMS :: string.[
+    "get", "session", "outputs", "tags", "views", "focused",
+    "layers", "inputs", "binds", "mouse-binds", "scroll-binds",
+    "gestures", "rules", "monitor-rules",
+];
+
+Client_Job :: struct {
+    client_id: u64;
+    source:    string;
+}
+
+Client_Reply :: struct {
+    client_id: u64;
+    reply:     string;
+}
+
+Host_Call :: struct {
+    name:   string;
+    args:   [..] u8;
+    result: [..] u8;
+    ok:     bool;
+    error:  string;
+    done:   Ipc_Thread.Semaphore;
+}
+
+Wire_Tag :: enum u8 { NIL; FALSE; EMPTY; NUMBER; STRING; SYMBOL; PAIR; }
+WIRE_MAX_DEPTH :: 64;
+WIRE_MAX_NODES :: 200_000;
+WIRE_MAX_BYTES :: 4 << 20;
+
+ipc_allocator:    Allocator;
+next_client_id:   u64 = 1;
+
+// `host_jl` runs only on the compositor thread; `vm_jl` and `printed` run only on `vm_thread` after start.
+host_jl:          Jl;
+vm_jl:            Jl;
+printed:          String_Builder;
+
+host_wake_fd:     s32 = -1;
+host_wake_source: *wl_event_source;
+
+vm_thread:        Ipc_Thread.Thread;
+vm_started:       bool;
+queue_mutex:      Ipc_Thread.Mutex;
+vm_wake_sem:      Ipc_Thread.Semaphore;
+shutting_down:    bool;
+
+request_queue:    [..] Client_Job;
+reply_queue:      [..] Client_Reply;
+host_call_queue:  [..] *Host_Call;
 
 load_prelude :: () -> string {
     text, ok := read_entire_file(tprint("%/stdlib.jlisp", #filepath));
@@ -102,30 +167,411 @@ load_prelude :: () -> string {
 }
 PRELUDE :: #run load_prelude();
 
-interpreter_init :: () {
-    jl := *interpreter;
-    jl.max_steps = IPC_MAX_STEPS;
-    jl.max_string  = CONFIG_MAX_STRING;
-    jl.max_strings = CONFIG_MAX_STRINGS;
-    jl.output = (text: string) {
-        if builder_string_length(*printed) <= IPC_MAX_REPLY  append(*printed, text);
-    };
-    jl_init(jl);
+interpreter_init :: () -> bool {
+    ipc_allocator = context.allocator;
+    shutting_down = false;
+    vm_started    = false;
 
-    jl_define(jl, "version", native_version); // define the current sawitland version
+    host_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if host_wake_fd < 0 {
+        log_error("IPC is off: could not create eventfd.");
+        return false;
+    }
 
+    request_queue.allocator   = ipc_allocator;
+    reply_queue.allocator     = ipc_allocator;
+    host_call_queue.allocator = ipc_allocator;
+    printed.allocator         = ipc_allocator;
+
+    Ipc_Thread.init(*queue_mutex);
+    Ipc_Thread.init(*vm_wake_sem);
+
+    // Main-thread interpreter for compositor state access.
+    host := *host_jl;
+    host.allocator   = ipc_allocator;
+    host.max_steps   = HOST_MAX_STEPS;
+    host.max_string  = CONFIG_MAX_STRING;
+    host.max_strings = CONFIG_MAX_STRINGS;
+    jl_init(host);
     for ACTIONS {
         if it.for_mouse  continue;
         // An idle timer has to reach the monitors behind the lock screen too.
         native := ifx it.action == dpms then native_locked_action else native_action;
-        jl_define(jl, it.name, native, jl_symbol(jl, it.name));
+        jl_define(host, it.name, native, jl_symbol(host, tprint(":%", it.name)));
     }
-    config_define_running(jl);
-    jl_define(jl, "set",     native_set_running);
-    jl_define(jl, "reload",  native_reload);
-    query_define(jl);
-    jl_run(jl, PRELUDE);
-    if jl.failed  log_error("IPC prelude failed: %", jl.error);
+    config_define_running(host);
+    jl_define(host, "set",    native_set_running);
+    jl_define(host, "reload", native_reload);
+    query_define(host);
+
+    // Worker-thread interpreter for user scripts, REPL, and loops.
+    vm := *vm_jl;
+    vm.allocator   = ipc_allocator;
+    vm.max_steps   = IPC_MAX_STEPS;
+    vm.max_string  = CONFIG_MAX_STRING;
+    vm.max_strings = CONFIG_MAX_STRINGS;
+    vm.output = (text: string) {
+        if builder_string_length(*printed) <= IPC_MAX_REPLY  append(*printed, text);
+    };
+    jl_init(vm);
+    jl_define(vm, "version", native_version);
+    query_define(vm);  // Keeps pure `print-json` and `list-of` on the VM thread.
+    for ACTIONS {
+        if it.for_mouse  continue;
+        jl_define(vm, it.name, vm_forward, jl_symbol(vm, it.name));
+    }
+    for HOST_CONFIG_FORMS  jl_define(vm, it, vm_forward, jl_symbol(vm, it));
+    for HOST_QUERY_FORMS   jl_define(vm, it, vm_forward, jl_symbol(vm, it));
+    jl_run(vm, PRELUDE);
+    if vm.failed  log_error("IPC prelude failed: %", vm.error);
+
+    host_wake_source = wl_event_loop_add_fd(server.event_loop, host_wake_fd, EVENT_READABLE, on_host_wake, null);
+    if !Ipc_Thread.thread_init(*vm_thread, vm_thread_proc) {
+        log_error("IPC is off: could not start VM thread.");
+        wl_event_source_remove(host_wake_source);
+        host_wake_source = null;
+        Posix.close(host_wake_fd);
+        host_wake_fd = -1;
+        Ipc_Thread.destroy(*vm_wake_sem);
+        Ipc_Thread.destroy(*queue_mutex);
+        free_buffers(*printed);
+        jl_deinit(vm);
+        jl_deinit(host);
+        return false;
+    }
+    Ipc_Thread.thread_start(*vm_thread);
+    vm_started = true;
+    return true;
+}
+
+interpreter_finish :: () {
+    if vm_started {
+        Ipc_Thread.lock(*queue_mutex);
+        shutting_down = true;
+        Ipc_Thread.unlock(*queue_mutex);
+
+        drain_host_calls("IPC is shutting down");
+        Ipc_Thread.signal(*vm_wake_sem);
+        while !Ipc_Thread.thread_is_done(*vm_thread, 10)  drain_host_calls("IPC is shutting down");
+        Ipc_Thread.thread_deinit(*vm_thread);
+        vm_started = false;
+    }
+    if host_wake_source {
+        wl_event_source_remove(host_wake_source);
+        host_wake_source = null;
+    }
+    if host_wake_fd >= 0 {
+        Posix.close(host_wake_fd);
+        host_wake_fd = -1;
+    }
+    for request_queue  free(it.source,, ipc_allocator);
+    for reply_queue    free(it.reply,, ipc_allocator);
+    array_reset(*request_queue);
+    array_reset(*reply_queue);
+    array_reset(*host_call_queue);
+    Ipc_Thread.destroy(*vm_wake_sem);
+    Ipc_Thread.destroy(*queue_mutex);
+    free_buffers(*printed);
+    jl_deinit(*vm_jl);
+    jl_deinit(*host_jl);
+}
+
+wake_host :: () {
+    one: u64 = 1;
+    libc_write(host_wake_fd, *one, size_of(u64));
+}
+
+drain_eventfd :: () {
+    value: u64 = ---;
+    while libc_read(host_wake_fd, *value, size_of(u64)) > 0 {}
+}
+
+find_client :: (id: u64) -> *Client {
+    for clients  if it.id == id  return it;
+    return null;
+}
+
+on_host_wake :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
+    push_context callback_context {
+        drain_eventfd();
+        drain_host_calls();
+        while true {
+            Ipc_Thread.lock(*queue_mutex);
+            if !reply_queue.count {
+                Ipc_Thread.unlock(*queue_mutex);
+                break;
+            }
+            item := reply_queue[0];
+            array_ordered_remove_by_index(*reply_queue, 0);
+            Ipc_Thread.unlock(*queue_mutex);
+
+            client := find_client(item.client_id);
+            if !client || client.reply {
+                free(item.reply,, ipc_allocator);
+            } else {
+                client.reply   = item.reply;
+                client.waiting = false;
+                wl_event_source_fd_update(client.source, EVENT_WRITABLE);
+                send_reply(client);
+            }
+        }
+        reset_temporary_storage();
+    }
+    return 0;
+}
+
+drain_host_calls :: (fail_reason := "") {
+    while true {
+        Ipc_Thread.lock(*queue_mutex);
+        if !host_call_queue.count {
+            Ipc_Thread.unlock(*queue_mutex);
+            break;
+        }
+        call := host_call_queue[0];
+        array_ordered_remove_by_index(*host_call_queue, 0);
+        Ipc_Thread.unlock(*queue_mutex);
+
+        if fail_reason {
+            call.ok = false;
+            call.error = copy_string(fail_reason,, ipc_allocator);
+        } else {
+            run_host_call(call);
+        }
+        Ipc_Thread.signal(*call.done);
+    }
+}
+
+run_host_call :: (call: *Host_Call) {
+    jl := *host_jl;
+    save := jl_save(jl);
+    defer jl_restore(jl, save);
+
+    reader := Wire_Reader.{data = .{call.args.count, call.args.data}};
+    args := wire_decode(jl, *reader);
+    if reader.failed || reader.at != reader.data.count {
+        call.ok = false;
+        call.error = copy_string("malformed IPC arguments",, ipc_allocator);
+        return;
+    }
+
+    fn := jl_symbol(jl, call.name).symbol.value;
+    result, ok := jl_apply_keep(jl, fn, args);
+    if !ok {
+        call.ok = false;
+        call.error = copy_string(jl.error,, ipc_allocator);
+        return;
+    }
+
+    nodes := 0;
+    if !wire_encode(jl, result, *call.result, 0, *nodes) {
+        call.ok = false;
+        call.error = copy_string("IPC reply too big or deeply nested",, ipc_allocator);
+        return;
+    }
+    call.ok = true;
+}
+
+vm_forward :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    sym := cast(*Jl_Object) data;
+
+    call: Host_Call;
+    call.name             = sym.symbol.name;
+    call.args.allocator   = ipc_allocator;
+    call.result.allocator = ipc_allocator;
+    defer array_reset(*call.args);
+    defer array_reset(*call.result);
+    defer free(call.error,, ipc_allocator);
+
+    nodes := 0;
+    if !wire_encode(jl, args, *call.args, 0, *nodes) {
+        jl_fail(jl, "IPC arguments too big or deeply nested");
+        return jl_nil(jl);
+    }
+
+    Ipc_Thread.init(*call.done);
+    defer Ipc_Thread.destroy(*call.done);
+
+    Ipc_Thread.lock(*queue_mutex);
+    if shutting_down {
+        Ipc_Thread.unlock(*queue_mutex);
+        jl_fail(jl, "IPC is shutting down");
+        return jl_nil(jl);
+    }
+    array_add(*host_call_queue, *call);
+    Ipc_Thread.unlock(*queue_mutex);
+
+    wake_host();
+    Ipc_Thread.wait_for(*call.done);
+
+    if !call.ok {
+        jl_fail(jl, "%", call.error);
+        return jl_nil(jl);
+    }
+
+    reader := Wire_Reader.{data = .{call.result.count, call.result.data}};
+    decoded := wire_decode(jl, *reader);
+    if reader.failed || reader.at != reader.data.count {
+        jl_fail(jl, "malformed IPC reply");
+        return jl_nil(jl);
+    }
+    return decoded;
+}
+
+vm_thread_proc :: (thread: *Ipc_Thread.Thread) -> s64 {
+    while true {
+        Ipc_Thread.wait_for(*vm_wake_sem);
+        while true {
+            Ipc_Thread.lock(*queue_mutex);
+            if shutting_down {
+                Ipc_Thread.unlock(*queue_mutex);
+                return 0;
+            }
+            if !request_queue.count {
+                Ipc_Thread.unlock(*queue_mutex);
+                break;
+            }
+            job := request_queue[0];
+            array_ordered_remove_by_index(*request_queue, 0);
+            Ipc_Thread.unlock(*queue_mutex);
+
+            reply := run(job.source);
+            free(job.source,, ipc_allocator);
+
+            Ipc_Thread.lock(*queue_mutex);
+            if shutting_down {
+                Ipc_Thread.unlock(*queue_mutex);
+                free(reply,, ipc_allocator);
+                return 0;
+            }
+            array_add(*reply_queue, .{client_id = job.client_id, reply = reply});
+            Ipc_Thread.unlock(*queue_mutex);
+            wake_host();
+            reset_temporary_storage();
+        }
+    }
+    return 0;
+}
+
+Wire_Reader :: struct {
+    data:   [] u8;
+    at:     int;
+    failed: bool;
+}
+
+wire_put_bytes :: (out: *[..] u8, data: *void, count: int) {
+    if count <= 0  return;
+    old := out.count;
+    array_resize(out, old + count);
+    memcpy(out.data + old, data, count);
+}
+
+wire_put_u8 :: (out: *[..] u8, value: u8) {
+    array_add(out, value);
+}
+
+wire_put_u32 :: (out: *[..] u8, value: u32) {
+    v := value;
+    wire_put_bytes(out, *v, size_of(u32));
+}
+
+wire_encode :: (jl: *Jl, obj: *Jl_Object, out: *[..] u8, depth: int, nodes: *int) -> bool {
+    if depth > WIRE_MAX_DEPTH || nodes.* > WIRE_MAX_NODES || out.count > WIRE_MAX_BYTES  return false;
+    nodes.* += 1;
+
+    if obj.type == {
+        case .NIL;
+            if jl_is_false(jl, obj)            wire_put_u8(out, xx Wire_Tag.FALSE);
+            else if jl_is_empty_list(jl, obj)  wire_put_u8(out, xx Wire_Tag.EMPTY);
+            else                               wire_put_u8(out, xx Wire_Tag.NIL);
+            return true;
+        case .NUMBER;
+            v := obj.number;
+            wire_put_u8(out, xx Wire_Tag.NUMBER);
+            wire_put_bytes(out, *v, size_of(float64));
+            return out.count <= WIRE_MAX_BYTES;
+        case .STRING;
+            if obj.text.count > 0xffff_ffff  return false;
+            wire_put_u8(out, xx Wire_Tag.STRING);
+            wire_put_u32(out, cast(u32) obj.text.count);
+            wire_put_bytes(out, obj.text.data, obj.text.count);
+            return out.count <= WIRE_MAX_BYTES;
+        case .SYMBOL;
+            if obj.symbol.name.count > 0xffff_ffff  return false;
+            wire_put_u8(out, xx Wire_Tag.SYMBOL);
+            wire_put_u32(out, cast(u32) obj.symbol.name.count);
+            wire_put_bytes(out, obj.symbol.name.data, obj.symbol.name.count);
+            return out.count <= WIRE_MAX_BYTES;
+        case .PAIR;
+            wire_put_u8(out, xx Wire_Tag.PAIR);
+            if !wire_encode(jl, obj.pair.car, out, depth + 1, nodes)  return false;
+            return wire_encode(jl, obj.pair.cdr, out, depth + 1, nodes);
+        case;
+            return false;
+    }
+}
+
+wire_decode :: (jl: *Jl, r: *Wire_Reader, depth := 0) -> *Jl_Object {
+    if r.failed || depth > WIRE_MAX_DEPTH || r.at >= r.data.count {
+        r.failed = true;
+        return jl_nil(jl);
+    }
+    tag := cast(Wire_Tag) r.data[r.at];
+    r.at += 1;
+    if tag == {
+        case .NIL;    return jl_nil(jl);
+        case .FALSE;  return jl_bool(jl, false);
+        case .EMPTY;  return jl_empty_list(jl);
+        case .NUMBER;
+            if size_of(float64) > r.data.count - r.at {
+                r.failed = true;
+                return jl_nil(jl);
+            }
+            v: float64 = ---;
+            memcpy(*v, r.data.data + r.at, size_of(float64));
+            r.at += size_of(float64);
+            return jl_number(jl, v);
+        case .STRING;
+            if size_of(u32) > r.data.count - r.at {
+                r.failed = true;
+                return jl_nil(jl);
+            }
+            n: u32 = ---;
+            memcpy(*n, r.data.data + r.at, size_of(u32));
+            r.at += size_of(u32);
+            count := cast(int) n;
+            if count > r.data.count - r.at {
+                r.failed = true;
+                return jl_nil(jl);
+            }
+            s := string.{count, r.data.data + r.at};
+            r.at += count;
+            return jl_string(jl, s);
+        case .SYMBOL;
+            if size_of(u32) > r.data.count - r.at {
+                r.failed = true;
+                return jl_nil(jl);
+            }
+            n: u32 = ---;
+            memcpy(*n, r.data.data + r.at, size_of(u32));
+            r.at += size_of(u32);
+            count := cast(int) n;
+            if count > r.data.count - r.at {
+                r.failed = true;
+                return jl_nil(jl);
+            }
+            s := string.{count, r.data.data + r.at};
+            r.at += count;
+            return jl_symbol(jl, s);
+        case .PAIR;
+            car := wire_decode(jl, r, depth + 1);
+            if r.failed  return jl_nil(jl);
+            cdr := wire_decode(jl, r, depth + 1);
+            if r.failed  return jl_nil(jl);
+            return jl_cons(jl, car, cdr);
+        case;
+            r.failed = true;
+            return jl_nil(jl);
+    }
 }
 
 on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
@@ -136,6 +582,8 @@ on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
         if clients.count >= IPC_MAX_CLIENTS  close_client(clients[0]);
 
         client := New(Client);
+        client.id     = next_client_id;
+        next_client_id += 1;
         client.fd     = client_fd;
         client.source = wl_event_loop_add_fd(server.event_loop, client_fd, EVENT_READABLE, on_client, client);
         array_add(*clients, client);
@@ -146,8 +594,9 @@ on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
 on_client :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
     push_context callback_context {
         client := cast(*Client) data;
-        if client.reply  send_reply(client);
-        else             read_request(client);
+        if client.reply         send_reply(client);
+        else if client.waiting  close_client(client);
+        else                    read_request(client);
         reset_temporary_storage();
     }
     return 0;
@@ -158,7 +607,7 @@ close_client :: (client: *Client) {
     Posix.close(client.fd);
     array_ordered_remove_by_value(*clients, client);
     array_reset(*client.request);
-    free(client.reply);
+    free(client.reply,, ipc_allocator);
     free(client);
 }
 
@@ -197,13 +646,19 @@ read_request :: (client: *Client) {
         return;
     }
 
-    client.reply = run(.{client.request.count, client.request.data});
-    if !client.reply {
+    source := copy_string(.{client.request.count, client.request.data},, ipc_allocator);
+    client.waiting = true;
+    wl_event_source_fd_update(client.source, 0);
+    Ipc_Thread.lock(*queue_mutex);
+    if shutting_down {
+        Ipc_Thread.unlock(*queue_mutex);
+        free(source,, ipc_allocator);
         close_client(client);
         return;
     }
-    wl_event_source_fd_update(client.source, EVENT_WRITABLE);
-    send_reply(client);
+    array_add(*request_queue, .{client_id = client.id, source = source});
+    Ipc_Thread.unlock(*queue_mutex);
+    Ipc_Thread.signal(*vm_wake_sem);
 }
 
 send_reply :: (client: *Client) {
@@ -221,7 +676,7 @@ send_reply :: (client: *Client) {
 }
 
 run :: (source: string) -> string {
-    jl := *interpreter;
+    jl := *vm_jl;
 
     save := jl_save(jl);
     result, ok := jl_run_keep(jl, source);
@@ -235,13 +690,13 @@ run :: (source: string) -> string {
         append(*printed, "error: ");
         jl_write_error(*printed, jl);
     }
-    reply := builder_to_string(*printed);
-    defer free(reply);
+    reply := builder_to_string(*printed, allocator = ipc_allocator);
+    defer free(reply,, ipc_allocator);
     if reply.count <= IPC_MAX_REPLY {
-        if reply.count && reply[reply.count - 1] == #char "\n"  return copy_string(reply);
-        return sprint("%\n", reply);
+        if reply.count && reply[reply.count - 1] == #char "\n"  return copy_string(reply,, ipc_allocator);
+        return sprint("%\n", reply,, ipc_allocator);
     }
-    return sprint("%\n(reply cut)\n", slice(reply, 0, IPC_MAX_REPLY));
+    return sprint("%\n(reply cut)\n", slice(reply, 0, IPC_MAX_REPLY),, ipc_allocator);
 }
 
 native_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
@@ -374,6 +829,8 @@ EVENT_ERROR  :: cast(u32) 8;
 
 IPC_MAX_SUBSCRIBERS :: 16;
 IPC_MAX_SUB_PENDING :: 4096;
+EFD_NONBLOCK :: cast(s32) 0x800;
+EFD_CLOEXEC  :: cast(s32) 0x80000;
 
 Subscriber :: struct {
     fd:      s32;
@@ -395,3 +852,6 @@ accept4       :: (fd: s32, address: *void, length: *u32, flags: s32) -> s32 #for
 send          :: (fd: s32, data: *void, length: u64, flags: s32) -> s64 #foreign ipc_libc;
 unlink        :: (path: *u8) -> s32 #foreign ipc_libc;
 umask         :: (mask: u32) -> u32 #foreign ipc_libc;
+eventfd       :: (initval: u32, flags: s32) -> s32 #foreign ipc_libc;
+libc_read     :: (fd: s32, buf: *void, count: u64) -> s64 #foreign ipc_libc "read";
+libc_write    :: (fd: s32, buf: *void, count: u64) -> s64 #foreign ipc_libc "write";
