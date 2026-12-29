@@ -1,6 +1,3 @@
-// What differs between xdg-shell and X11 windows (dwl's client.h).
-// A View has exactly one of `toplevel` and `x11`.
-
 view_surface :: (view: *View) -> *wlr_surface {
     if view.x11  return view.x11.surface;
     return view.toplevel.base.surface;

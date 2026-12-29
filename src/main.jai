@@ -1,4 +1,4 @@
-VERSION :: "0.0.5";
+VERSION :: "0.0.6";
 
 main :: () {
     startup_command, config_file: string;
@@ -51,7 +51,6 @@ Posix :: #import "POSIX";
 #load "layer_shell.jai";
 #load "popup.jai";
 #load "focus.jai";
-#load "arrange.jai";
 #load "transaction.jai";
 #load "keyboard.jai";
 #load "input.jai";
@@ -66,4 +65,5 @@ Posix :: #import "POSIX";
 #load "status.jai";
 #load "ipc.jai";
 #load "ipc_query.jai";
+#load "define.jai";
 #if COMPUTER_USE  #load "computer_use.jai";

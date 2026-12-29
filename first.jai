@@ -9,7 +9,7 @@
 // prefix=DIR   -> dont need explanation does it???
 
 WLROOTS_GIT :: "https://gitlab.freedesktop.org/wlroots/wlroots.git";
-WLROOTS_TAG :: "0.20.2";
+WLROOTS_TAG :: "0.20.3";
 WLROOTS_PKG :: "wlroots-0.20";
 
 #run build();

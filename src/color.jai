@@ -68,8 +68,5 @@ apply_hdr :: (output: *Output) {
 
 #scope_file
 
-DRM_FORMAT_XRGB8888    :: cast(u32) 0x3432_5258;  // "XR24"
-DRM_FORMAT_XRGB2101010 :: cast(u32) 0x3033_5258;  // "XR30"
-
 color_libc :: #system_library "libc";
 color_free :: (memory: *void) -> void #foreign color_libc "free";

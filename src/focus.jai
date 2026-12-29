@@ -50,8 +50,30 @@ raise_view :: (view: *View) {
     for < server.focus_stack  if it != view && view_parent(it) == view  raise_view(it);
 }
 
+top_interactive_layer :: (output: *Output) -> *Layer_Surface {
+    if !output  return null;
+    // Check OVERLAY first, then TOP (and optionally BOTTOM/BACKGROUND for ON_DEMAND)
+    for < output.layer_surfaces {
+        if it.wlr.surface.mapped && it.wlr.current.keyboard_interactive == .EXCLUSIVE {
+            return it;
+        }
+    }
+    return null;
+}
+
 // Focuses the most recently used view that is still visible.
 focus_top :: () {
+    if server.locked  return;
+
+    if !server.focused_layer {
+        layer := top_interactive_layer(server.selected_output);
+        if layer {
+            focus_layer(layer);
+            print_status();
+            return;
+        }
+    }
+
     view := focused_view();
     if view {
         focus_view(view);

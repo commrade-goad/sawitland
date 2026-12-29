@@ -1,6 +1,9 @@
-// Built-in IPC automation (Phase 1 + Phase 2). Compiled only with `jaic first.jai - computer_use`.
 // Runtime opt-in: (set :wm :i-know-what-i-am-doing-and-i-want-to-activate-computer-use-on-ipc t)
 // Physical kill-switch bind: (bind "Mod+Shift+BackSpace" :computer-use-kill)
+
+// TODO: Check if the color mode 10bit this thing can handle it or not...  (capture) i dont think it is but whatever....
+
+// NOTE: This features is not that supported so it can be broken and i wont know and wont test...
 
 CU_CONFIG_KEY :: "i-know-what-i-am-doing-and-i-want-to-activate-computer-use-on-ipc";
 
@@ -133,11 +136,6 @@ CU_MAX_SLEEP_MS   : s32 : 300_000;
 CU_MAX_DRAG_STEPS : s32 : 200;
 CU_MAX_CLICKS     : s32 : 10;
 CU_FOCUS_DELAY_MS : s32 : 10;
-
-DRM_XRGB8888 : u32 : 0x34325258;
-DRM_ARGB8888 : u32 : 0x34325241;
-DRM_XBGR8888 : u32 : 0x34324258;
-DRM_ABGR8888 : u32 : 0x34324241;
 
 Cu_Held_Key :: struct {
     kc:      u32;
@@ -1615,9 +1613,9 @@ cu_capture_grab :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         return jl_nil(jl);
     }
 
-    fmt := wlr_drm_format_set_get(formats, DRM_XRGB8888); // XRGB8888
+    fmt := wlr_drm_format_set_get(formats, DRM_FORMAT_XRGB8888); // XRGB8888
     if !fmt {
-        fmt = wlr_drm_format_set_get(formats, DRM_ARGB8888); // ARGB8888
+        fmt = wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888); // ARGB8888
     }
     if !fmt {
         jl_fail(jl, "capture: no supported XRGB8888 or ARGB8888 format");
@@ -1860,10 +1858,10 @@ cu_capture_vm :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 
     swap_rb: bool;
     if job.format == {
-        case DRM_ABGR8888; swap_rb = false;
-        case DRM_XBGR8888; swap_rb = false;
-        case DRM_ARGB8888; swap_rb = true;
-        case DRM_XRGB8888; swap_rb = true;
+        case DRM_FORMAT_ABGR8888; swap_rb = false;
+        case DRM_FORMAT_XBGR8888; swap_rb = false;
+        case DRM_FORMAT_ARGB8888; swap_rb = true;
+        case DRM_FORMAT_XRGB8888; swap_rb = true;
         case;
             jl_fail(jl, "capture: unsupported readback format 0x%", formatInt(job.format, base = 16));
             return jl_nil(jl);

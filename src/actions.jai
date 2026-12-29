@@ -106,7 +106,6 @@ toggle_fullscreen :: (argument: Argument) {
     if view  view_set_fullscreen(view, !view.fullscreen);
 }
 
-// Keeps the focused window in view whatever tags are shown.
 toggle_sticky :: (argument: Argument) {
     view := focused_view();
     if !view  return;

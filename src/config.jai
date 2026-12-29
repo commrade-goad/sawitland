@@ -1,5 +1,4 @@
-// Settings and their defaults. ~/.config/sawitland/config.jlisp changes them while sawitland runs,
-// see config_lisp.jai; nothing here has to be edited for that.
+// Default wm config value
 
 MAX_TAGS :: 31;  // Tags are bits, see `tag-count` for how many view-step visits.
 
@@ -33,19 +32,19 @@ Calibration :: struct {
 // What libinput is told, once for touchpads and once for everything else that points.
 // A device ignores what it cannot do.
 Pointer_Settings :: struct {
-    tap_to_click         := true;
-    tap_and_drag         := true;
-    drag_lock            := false;
-    tap_button_map       := libinput_config_tap_button_map.LRM;
-    natural_scroll       := true;
-    disable_while_typing := true;
-    left_handed          := false;
-    middle_emulation     := false;  // Left and right together click middle.
-    scroll_method        := libinput_config_scroll_method._2FG;
-    click_method         := CLICK_DEFAULT;
-    send_events          := libinput_config_send_events_mode.ENABLED;
-    accel_profile        := libinput_config_accel_profile.ADAPTIVE;
-    accel_speed: float64 = 0;
+    tap_to_click          := true;
+    tap_and_drag          := true;
+    drag_lock             := false;
+    tap_button_map        := libinput_config_tap_button_map.LRM;
+    natural_scroll        := true;
+    disable_while_typing  := true;
+    left_handed           := false;
+    middle_emulation      := false;  // Left and right together click middle.
+    scroll_method         := libinput_config_scroll_method._2FG;
+    click_method          := CLICK_DEFAULT;
+    send_events           := libinput_config_send_events_mode.ENABLED;
+    accel_profile         := libinput_config_accel_profile.ADAPTIVE;
+    accel_speed: float64   = 0;
     scroll_factor: float64 = 1;  // Scroll speed, applied by us and not by libinput.
 }
 
@@ -100,8 +99,9 @@ Config :: struct {
     tag_count:     int   = 9;
     focus_on_activation := false;  // Jump to a window that asks for attention.
     snap:          s32   = 32;
-    sloppy_focus   := true;
-    allow_tearing  := true;  // Only for a fullscreen window that asks for it.
+    sloppy_focus        := true;
+    allow_tearing       := true;  // Only for a fullscreen window that asks for it.
+
     #if COMPUTER_USE  allow_computer_use := false;
 
     root_color:       [4] float = float.[0.11, 0.11, 0.13, 1.0];
@@ -132,7 +132,7 @@ config: Config;
 default_config :: () -> Config {
     c: Config;
 
-    array_add(*c.windows, .{app_id="Gimp", given=.FLOATING, floating=true});
+    // array_add(*c.windows, .{app_id="Gimp", given=.FLOATING, floating=true});
 
     terminal :: "alacritty";
     editor   :: "emacs";
