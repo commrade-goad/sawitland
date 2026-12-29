@@ -137,7 +137,6 @@ deactivate :: (surface: *wlr_surface) {
 
 // An open menu holds a keyboard grab, so this has to happen before the next keyboard enter.
 close_popups :: (surface: *wlr_xdg_surface) {
-    // wlr_container_of is a C macro. Destroying a popup unlinks it from the list.
     probe: wlr_xdg_popup = ---;
     link_offset := cast(*u8) *probe.link - cast(*u8) *probe;
     while surface.popups.next != *surface.popups {

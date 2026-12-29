@@ -1,6 +1,3 @@
-// Input methods such as fcitx5 and ibus: relays between the application (text-input-v3)
-// and the input method (input-method-v2). This is dwl's ime.h.
-
 ime_init :: () {
     display := server.display;
     relay.popup_tree = wlr_scene_tree_create(*server.scene.tree);  // Above every layer.

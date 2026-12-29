@@ -44,6 +44,7 @@ xwayland_ready, new_xwayland_surface: Listener;
 on_xwayland_ready :: (_: *Server, _: *void) {
     wlr_xwayland_set_seat(xwayland, server.seat);
     xwayland_set_cursor();
+    xwayland_allow_local_root();
 }
 
 on_new_xwayland_surface :: (_: *Server, data: *void) {
@@ -173,3 +174,34 @@ on_x11_fullscreen :: (view: *View, _: *void) {
     // Before mapping there is nothing to do: on_view_map reads the flag.
     if view.mapped && !view.unmanaged  view_set_fullscreen(view, view.x11.fullscreen);
 }
+
+// XCB for the xhost hack.... so your root x11 window can spawn
+
+xcb_connection_t  :: struct {}
+xcb_void_cookie_t :: struct { sequence: u32; }
+
+XCB_HOST_MODE_INSERT           :: 0;
+XCB_FAMILY_SERVER_INTERPRETED  :: 5;
+
+xcb_connect              :: (displayname: *u8, screenp: *s32) -> *xcb_connection_t #c_call #foreign libxcb;
+xcb_connection_has_error :: (c: *xcb_connection_t) -> s32 #c_call #foreign libxcb;
+xcb_change_hosts         :: (c: *xcb_connection_t, mode: u8, family: u8, address_len: u16, address: *u8) -> xcb_void_cookie_t #c_call #foreign libxcb;
+xcb_flush                :: (c: *xcb_connection_t) -> s32 #c_call #foreign libxcb;
+xcb_disconnect           :: (c: *xcb_connection_t) #c_call #foreign libxcb;
+
+xwayland_allow_local_root :: () {
+    conn := xcb_connect(xwayland.display_name, null);
+    if !conn || xcb_connection_has_error(conn) {
+        log_error("xwayland: xcb_connect failed for %", to_string(xwayland.display_name));
+        if conn  xcb_disconnect(conn);
+        return;
+    }
+    defer xcb_disconnect(conn);
+
+    addr := "localuser\0root";
+    xcb_change_hosts(conn, XCB_HOST_MODE_INSERT, XCB_FAMILY_SERVER_INTERPRETED,
+                     xx addr.count, addr.data);
+    xcb_flush(conn);
+}
+
+libxcb :: #library,system "libxcb";

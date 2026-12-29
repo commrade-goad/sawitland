@@ -1,5 +1,3 @@
-// idle-notify and idle-inhibit, for swayidle and video players.
-
 idle_init :: () {
     notifier   = wlr_idle_notifier_v1_create(server.display);
     inhibitors = wlr_idle_inhibit_v1_create(server.display);
@@ -18,7 +16,6 @@ idle_activity :: () {
 check_idle_inhibitors :: (exclude: *wlr_surface = null) {
     if !inhibitors  return;
 
-    // wl_list_for_each is a C macro.
     probe: wlr_idle_inhibitor_v1 = ---;
     link_offset := cast(*u8) *probe.link - cast(*u8) *probe;
 

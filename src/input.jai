@@ -1,5 +1,3 @@
-// Which settings each device gets, and where on the layout it lands.
-
 // Real keyboards and pointers, so a reload can set them up again.
 Input_Device :: struct {
     device:   *wlr_input_device;
