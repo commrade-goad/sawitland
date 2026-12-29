@@ -34,7 +34,7 @@ ipc_init :: (display_name: string) {
     }
     unlink(c_path);  // Left by one that crashed; the display name is ours now.
     mask := umask(0x3f);  // 0o077: ours alone from the moment it exists.
-    bound := Socket.bind(listen_fd, xx *address, size_of(Posix.sockaddr_un)) == 0;
+    bound := Socket.bind(listen_fd, cast(*sockaddr) *address, size_of(Posix.sockaddr_un)) == 0;
     umask(mask);
     if !bound || Socket.listen(listen_fd, 8) != 0 {
         log_error("IPC is off: could not listen on %.", path);

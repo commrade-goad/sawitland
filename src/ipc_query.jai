@@ -347,19 +347,19 @@ native_tags :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     merged := (filter.flags & MERGED) != 0;
 
     result := jl_nil(jl);
-    emit :: (tag: int, state: Tag_State, monitor: *u8) #expand {
+    emit :: (tag: int, state: Tag_State, monitor: *u8, caller := #scope_caller) #expand {
         occupied := state.windows > 0;
         if (tag < cast(int) config.tag_count + 1 || occupied) &&
-           (!`keep || (`keep & `ACTIVE && state.active) || (`keep & `OCCUPIED && occupied) || (`keep & `URGENT && state.urgent)) {
-            p := plist(`jl);
+           (!caller.keep || (caller.keep & caller.ACTIVE && state.active) || (caller.keep & caller.OCCUPIED && occupied) || (caller.keep & caller.URGENT && state.urgent)) {
+            p := plist(caller.jl);
             put(*p, "id",       tag);
-            put(*p, "output",   text(`jl, monitor));
+            put(*p, "output",   text(caller.jl, monitor));
             put(*p, "active",   state.active);
             put(*p, "focused",  state.focused);
             put(*p, "occupied", occupied);
             put(*p, "urgent",   state.urgent);
             put(*p, "windows",  state.windows);
-            `result = jl_cons(`jl, finish(*p), `result);
+            caller.result = jl_cons(caller.jl, finish(*p), caller.result);
         }
     }
 
