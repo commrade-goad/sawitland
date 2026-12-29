@@ -1,6 +1,3 @@
-// Tells when any of a set of files changes, with inotify. It watches directories, not
-// the files: editors often save by renaming a new file over the old one.
-
 Config_Watch :: struct {
     fd: s32 = -1;
     entries: [..] Watch_Entry;
@@ -70,7 +67,7 @@ directory_of :: (path: string) -> string {
 }
 
 environment :: (name: string) -> string {
-    value := getenv(temp_c_string(name));
+    value := Posix.getenv(temp_c_string(name));
     return ifx value then to_string(value) else "";
 }
 
@@ -117,5 +114,6 @@ inotify_init1     :: (flags: s32) -> s32 #foreign watch_libc;
 inotify_add_watch :: (fd: s32, path: *u8, mask: u32) -> s32 #foreign watch_libc;
 inotify_rm_watch  :: (fd: s32, wd: s32) -> s32 #foreign watch_libc;
 realpath          :: (path: *u8, resolved: *u8) -> *u8 #foreign watch_libc;
-getenv            :: (name: *u8) -> *u8 #foreign watch_libc;
 libc_free         :: (memory: *void) -> void #foreign watch_libc "free";
+
+Posix :: #import "POSIX";

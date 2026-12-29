@@ -2,15 +2,6 @@
 
 Scale_Filter :: enum { LINEAR; NEAREST; SMART; }  // SMART is nearest at whole scales.
 
-// drmModeModeInfo from libdrm, which is kernel ABI.
-Modeline :: struct {
-    clock: u32;  // kHz. 0 means there is no modeline.
-    hdisplay, hsync_start, hsync_end, htotal, hskew: u16;
-    vdisplay, vsync_start, vsync_end, vtotal, vscan: u16;
-    vrefresh, flags, type: u32;
-    name: [32] u8;
-}
-
 // Picks what the rule asks for. Returns false if it asks for nothing that can be had.
 set_rule_mode :: (state: *wlr_output_state, wlr: *wlr_output, rule: Output_Settings) -> bool {
     if rule.modeline.clock {
@@ -72,8 +63,8 @@ parse_mode :: (text: string) -> ok: bool, width: s32, height: s32, refresh: s32 
 }
 
 // The numbers cvt and xrandr print: "148.50 1920 2008 2052 2200 1080 1084 1089 1125 +hsync +vsync"
-parse_modeline :: (text: string) -> ok: bool, modeline: Modeline {
-    mode: Modeline;
+parse_modeline :: (text: string) -> ok: bool, modeline: drmModeModeInfo {
+    mode: drmModeModeInfo;
     words: [..] string;
     words.allocator = temp;
     for split(text, " ",, temp)  if it  array_add(*words, it);

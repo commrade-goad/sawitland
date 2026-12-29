@@ -926,7 +926,7 @@ seen_before :: (rules: [] Output_Rule, index: int) -> bool {
     return false;
 }
 
-modeline_text :: (jl: *Jl, m: Modeline) -> *Jl_Object {
+modeline_text :: (jl: *Jl, m: drmModeModeInfo) -> *Jl_Object {
     if !m.clock  return jl_nil(jl);
     line := tprint("% % % % % % % % %", cast(float64) m.clock / 1000, m.hdisplay, m.hsync_start, m.hsync_end, m.htotal,
                    m.vdisplay, m.vsync_start, m.vsync_end, m.vtotal);

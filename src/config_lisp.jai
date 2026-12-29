@@ -1,5 +1,3 @@
-// Reads config.jlisp into a Config. Knows nothing about the running compositor.
-
 CONFIG_MAX_STRING  :: 0;
 CONFIG_MAX_STRINGS :: 0;
 
@@ -111,30 +109,30 @@ Action_Info :: struct {
 }
 
 ACTIONS := Action_Info.[
-    .{"spawn",             spawn_action,       .COMMAND,   false},
-    .{"quit",              quit,               .NONE,      false},
-    .{"close",             close_focused,      .NONE,      false},
-    .{"focus-next",        focus_next,         .STEP,      false},
-    .{"move-in-stack",     move_in_stack,      .STEP,      false},
-    .{"toggle-sticky",     toggle_sticky,      .NONE,      false},
-    .{"zoom",              zoom,               .NONE,      false},
-    .{"master-factor",     change_mfact,       .AMOUNT,    false},
-    .{"master-count",      change_nmaster,     .STEP,      false},
-    .{"layout",            set_layout,         .LAYOUT,    false},
-    .{"toggle-shortcuts-inhibit", toggle_shortcuts_inhibit, .NONE, false},
-    .{"toggle-floating",   toggle_floating,    .NONE,      false},
-    .{"toggle-fullscreen", toggle_fullscreen,  .NONE,      false},
-    .{"dpms",              dpms,               .POWER,     false},
-    .{"view",              view_tags,          .VIEW_TAG,  false},
-    .{"tag",               tag_focused,        .TAG,       false},
-    .{"toggle-view",       toggle_view_tags,   .TAG,       false},
-    .{"toggle-tag",        toggle_focused_tag, .TAG,       false},
-    .{"focus-output",      focus_output,       .DIRECTION, false},
-    .{"move-to-output",    move_to_output,     .DIRECTION, false},
-    .{"view-step",         view_step,          .STEP,      false},
-    .{"view-occupied",     view_occupied,      .STEP,      false},
-    .{"move",              move_window,        .NONE,      true},
-    .{"resize",            resize_window,      .NONE,      true},
+    .{"spawn",                    spawn_action,             .COMMAND,   false},
+    .{"quit",                     quit,                     .NONE,      false},
+    .{"close",                    close_focused,            .NONE,      false},
+    .{"focus-next",               focus_next,               .STEP,      false},
+    .{"move-in-stack",            move_in_stack,            .STEP,      false},
+    .{"toggle-sticky",            toggle_sticky,            .NONE,      false},
+    .{"zoom",                     zoom,                     .NONE,      false},
+    .{"master-factor",            change_mfact,             .AMOUNT,    false},
+    .{"master-count",             change_nmaster,           .STEP,      false},
+    .{"layout",                   set_layout,               .LAYOUT,    false},
+    .{"toggle-shortcuts-inhibit", toggle_shortcuts_inhibit, .NONE,      false},
+    .{"toggle-floating",          toggle_floating,          .NONE,      false},
+    .{"toggle-fullscreen",        toggle_fullscreen,        .NONE,      false},
+    .{"dpms",                     dpms,                     .POWER,     false},
+    .{"view",                     view_tags,                .VIEW_TAG,  false},
+    .{"tag",                      tag_focused,              .TAG,       false},
+    .{"toggle-view",              toggle_view_tags,         .TAG,       false},
+    .{"toggle-tag",               toggle_focused_tag,       .TAG,       false},
+    .{"focus-output",             focus_output,             .DIRECTION, false},
+    .{"move-to-output",           move_to_output,           .DIRECTION, false},
+    .{"view-step",                view_step,                .STEP,      false},
+    .{"view-occupied",            view_occupied,            .STEP,      false},
+    .{"move",                     move_window,              .NONE,      true},
+    .{"resize",                   resize_window,            .NONE,      true},
 ];
 
 // Evaluates `path` and whatever it requires on top of `target`. A missing main file is

@@ -1,6 +1,3 @@
-// Loads config.jlisp at startup and again whenever it, or a file it requires, changes.
-// A file with a mistake in it is reported and the running settings are kept.
-
 RELOAD_DELAY_MS :: cast(s32) 100;  // Lets an editor finish saving.
 
 // Runs before server_init, which reads the settings.
@@ -117,7 +114,7 @@ apply_config :: (old: *Config) {
         }
 
         mode_changed := was.width != now.width || was.height != now.height || was.refresh != now.refresh ||
-                        was.custom_mode != now.custom_mode || memcmp(*was.modeline, *now.modeline, size_of(Modeline)) != 0;
+                        was.custom_mode != now.custom_mode || memcmp(*was.modeline, *now.modeline, size_of(drmModeModeInfo)) != 0;
         changed := was.scale != now.scale || was.transform != now.transform || was.subpixel != now.subpixel || mode_changed;
         if !output.wlr.enabled {
             // enable_output does it then.

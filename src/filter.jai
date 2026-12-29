@@ -1,7 +1,3 @@
-// scale_filter, as sway has it: how buffers are sampled when an output's scale does
-// not match theirs. wlroots keeps the filter on the buffer, so it is set before each
-// frame on the buffers that mostly show on that output.
-
 apply_scale_filter :: (output: *Output) {
     nearest := output.scale_filter == .NEAREST ||
                (output.scale_filter == .SMART && floor(output.wlr.scale) == output.wlr.scale);
@@ -9,11 +5,6 @@ apply_scale_filter :: (output: *Output) {
         ifx nearest then wlr_scale_filter_mode.WLR_SCALE_FILTER_NEAREST else .WLR_SCALE_FILTER_BILINEAR};
     wlr_scene_node_for_each_buffer(*server.scene.tree.node, set_filter, *pass);
 }
-
-// wlr_output_drm, declared here since the bindings have no backend/drm.h.
-drm_wlroots :: #library,system "libwlroots-0.20";
-wlr_output_is_drm          :: (output: *wlr_output) -> bool #c_call #foreign drm_wlroots;
-wlr_drm_connector_add_mode :: (output: *wlr_output, mode: *Modeline) -> *wlr_output_mode #c_call #foreign drm_wlroots;
 
 #scope_file
 

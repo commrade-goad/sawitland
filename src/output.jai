@@ -16,7 +16,7 @@ Output_Settings :: struct {
     width, height: s32;
     refresh:       s32;  // mHz, 0 for the fastest.
     custom_mode:   bool;
-    modeline:      Modeline;
+    modeline:      drmModeModeInfo;
     subpixel:      wl_output_subpixel;  // UNKNOWN leaves the monitor's own.
     scale_filter:  Scale_Filter;
     adaptive_sync: bool;

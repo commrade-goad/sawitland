@@ -224,6 +224,499 @@ WL_FIXES_DESTROY_SINCE_VERSION :: 1;
 WL_FIXES_DESTROY_REGISTRY_SINCE_VERSION :: 1;
 WL_FIXES_ACK_GLOBAL_REMOVE_SINCE_VERSION :: 2;
 WLR_DMABUF_MAX_PLANES :: 4;
+DRM_NAME :: "drm"; // Name in kernel, /dev, and /proc
+DRM_MIN_ORDER :: 5; // At least 2^5 bytes = 32 bytes
+DRM_MAX_ORDER :: 22; // Up to 2^22 bytes = 4MB
+DRM_RAM_PERCENT :: 10; // How much system ram can we lock?
+_DRM_LOCK_HELD :: cast(u32) (0x80000000); // Hardware lock is held
+_DRM_LOCK_CONT :: 0x40000000; // Hardware lock is contended
+_DRM_VBLANK_HIGH_CRTC_SHIFT :: 1;
+_DRM_VBLANK_TYPES_MASK :: 1;
+_DRM_VBLANK_FLAGS_MASK :: 1946157056;
+_DRM_PRE_MODESET :: 1;
+_DRM_POST_MODESET :: 2;
+// `DRM_CAP_DUMB_BUFFER`
+//
+// If set to 1, the driver supports creating dumb buffers via the &`DRM_IOCTL_MODE_CREATE_DUMB`
+// ioctl.
+DRM_CAP_DUMB_BUFFER :: 0x1;
+// `DRM_CAP_VBLANK_HIGH_CRTC`
+//
+// If set to 1, the kernel supports specifying a :ref:`CRTC index<crtc_index>` in the high bits of
+// &drm_wait_vblank_request.type.
+//
+// Starting kernel version 2.6.39, this capability is always set to 1.
+DRM_CAP_VBLANK_HIGH_CRTC :: 0x2;
+// `DRM_CAP_DUMB_PREFERRED_DEPTH`
+//
+// The preferred bit depth for dumb buffers.
+//
+// The bit depth is the number of bits used to indicate the color of a single pixel excluding any
+// padding. This is different from the number of bits per pixel. For instance, XRGB8888 has a bit
+// depth of 24 but has 32 bits per pixel.
+//
+// Note that this preference only applies to dumb buffers, it's irrelevant for other types of
+// buffers.
+DRM_CAP_DUMB_PREFERRED_DEPTH :: 0x3;
+// `DRM_CAP_DUMB_PREFER_SHADOW`
+//
+// If set to 1, the driver prefers userspace to render to a shadow buffer instead of directly
+// rendering to a dumb buffer. For best speed, userspace should do streaming ordered memory copies
+// into the dumb buffer and never read from it.
+//
+// Note that this preference only applies to dumb buffers, it's irrelevant for other types of
+// buffers.
+DRM_CAP_DUMB_PREFER_SHADOW :: 0x4;
+// `DRM_CAP_PRIME`
+//
+// Bitfield of supported PRIME sharing capabilities. See &[DRM_PRIME_CAP_IMPORT] and
+// &[DRM_PRIME_CAP_EXPORT].
+//
+// Starting from kernel version 6.6, both &[DRM_PRIME_CAP_IMPORT] and &[DRM_PRIME_CAP_EXPORT] are
+// always advertised.
+//
+// PRIME buffers are exposed as dma-buf file descriptors. See :ref:`prime_buffer_sharing`.
+DRM_CAP_PRIME :: 0x5;
+// `DRM_PRIME_CAP_IMPORT`
+//
+// If this bit is set in &[DRM_CAP_PRIME], the driver supports importing PRIME buffers via the
+// &`DRM_IOCTL_PRIME_FD_TO_HANDLE` ioctl.
+//
+// Starting from kernel version 6.6, this bit is always set in &[DRM_CAP_PRIME].
+DRM_PRIME_CAP_IMPORT :: 0x1;
+// `DRM_PRIME_CAP_EXPORT`
+//
+// If this bit is set in &[DRM_CAP_PRIME], the driver supports exporting PRIME buffers via the
+// &`DRM_IOCTL_PRIME_HANDLE_TO_FD` ioctl.
+//
+// Starting from kernel version 6.6, this bit is always set in &[DRM_CAP_PRIME].
+DRM_PRIME_CAP_EXPORT :: 0x2;
+// `DRM_CAP_TIMESTAMP_MONOTONIC`
+//
+// If set to 0, the kernel will report timestamps with ```CLOCK_REALTIME``` in struct
+// [drm_event_vblank]. If set to 1, the kernel will report timestamps with ```CLOCK_MONOTONIC```.
+// See ```clock_gettime`(2)`` for the definition of these clocks.
+//
+// Starting from kernel version 2.6.39, the default value for this capability is 1. Starting kernel
+// version 4.15, this capability is always set to 1.
+DRM_CAP_TIMESTAMP_MONOTONIC :: 0x6;
+// `DRM_CAP_ASYNC_PAGE_FLIP`
+//
+// If set to 1, the driver supports &[DRM_MODE_PAGE_FLIP_ASYNC] for legacy page-flips.
+DRM_CAP_ASYNC_PAGE_FLIP :: 0x7;
+// `DRM_CAP_CURSOR_WIDTH`
+//
+// The ```CURSOR_WIDTH``` and ```CURSOR_HEIGHT``` capabilities return a valid width x height
+// combination for the hardware cursor. The intention is that a hardware agnostic userspace can
+// query a cursor plane size to use.
+//
+// Note that the cross-driver contract is to merely return a valid size; drivers are free to attach
+// another meaning on top, eg. i915 returns the maximum plane size.
+DRM_CAP_CURSOR_WIDTH :: 0x8;
+// `DRM_CAP_CURSOR_HEIGHT`
+//
+// See &[DRM_CAP_CURSOR_WIDTH].
+DRM_CAP_CURSOR_HEIGHT :: 0x9;
+// `DRM_CAP_ADDFB2_MODIFIERS`
+//
+// If set to 1, the driver supports supplying modifiers in the &`DRM_IOCTL_MODE_ADDFB2` ioctl.
+DRM_CAP_ADDFB2_MODIFIERS :: 0x10;
+// `DRM_CAP_PAGE_FLIP_TARGET`
+//
+// If set to 1, the driver supports the &[DRM_MODE_PAGE_FLIP_TARGET_ABSOLUTE] and
+// &[DRM_MODE_PAGE_FLIP_TARGET_RELATIVE] flags in &drm_mode_crtc_page_flip_target.flags for the
+// &`DRM_IOCTL_MODE_PAGE_FLIP` ioctl.
+DRM_CAP_PAGE_FLIP_TARGET :: 0x11;
+// `DRM_CAP_CRTC_IN_VBLANK_EVENT`
+//
+// If set to 1, the kernel supports reporting the CRTC ID in &drm_event_vblank.crtc_id for the
+// &[DRM_EVENT_VBLANK] and &[DRM_EVENT_FLIP_COMPLETE] events.
+//
+// Starting kernel version 4.12, this capability is always set to 1.
+DRM_CAP_CRTC_IN_VBLANK_EVENT :: 0x12;
+// `DRM_CAP_SYNCOBJ`
+//
+// If set to 1, the driver supports sync objects. See :ref:`drm_sync_objects`.
+DRM_CAP_SYNCOBJ :: 0x13;
+// `DRM_CAP_SYNCOBJ_TIMELINE`
+//
+// If set to 1, the driver supports timeline operations on sync objects. See
+// :ref:`drm_sync_objects`.
+DRM_CAP_SYNCOBJ_TIMELINE :: 0x14;
+// `DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP`
+//
+// If set to 1, the driver supports &[DRM_MODE_PAGE_FLIP_ASYNC] for atomic commits.
+DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP :: 0x15;
+// `DRM_CLIENT_CAP_STEREO_3D`
+//
+// If set to 1, the DRM core will expose the stereo 3D capabilities of the monitor by advertising
+// the supported 3D layouts in the flags of struct [drm_mode_modeinfo]. See
+// ```DRM_MODE_FLAG_3D_*```.
+//
+// This capability is always supported for all drivers starting from kernel version 3.13.
+DRM_CLIENT_CAP_STEREO_3D :: 1;
+// `DRM_CLIENT_CAP_UNIVERSAL_PLANES`
+//
+// If set to 1, the DRM core will expose all planes (overlay, primary, and cursor) to userspace.
+//
+// This capability has been introduced in kernel version 3.15. Starting from kernel version 3.17,
+// this capability is always supported for all drivers.
+DRM_CLIENT_CAP_UNIVERSAL_PLANES :: 2;
+// `DRM_CLIENT_CAP_ATOMIC`
+//
+// If set to 1, the DRM core will expose atomic properties to userspace. This implicitly enables
+// &[DRM_CLIENT_CAP_UNIVERSAL_PLANES] and &[DRM_CLIENT_CAP_ASPECT_RATIO].
+//
+// If the driver doesn't support atomic mode-setting, enabling this capability will fail with
+// -EOPNOTSUPP.
+//
+// This capability has been introduced in kernel version 4.0. Starting from kernel version 4.2, this
+// capability is always supported for atomic-capable drivers.
+DRM_CLIENT_CAP_ATOMIC :: 3;
+// `DRM_CLIENT_CAP_ASPECT_RATIO`
+//
+// If set to 1, the DRM core will provide aspect ratio information in modes. See
+// ```DRM_MODE_FLAG_PIC_AR_*```.
+//
+// This capability is always supported for all drivers starting from kernel version 4.18.
+DRM_CLIENT_CAP_ASPECT_RATIO :: 4;
+// `DRM_CLIENT_CAP_WRITEBACK_CONNECTORS`
+//
+// If set to 1, the DRM core will expose special connectors to be used for writing back to memory
+// the scene setup in the commit. The client must enable &[DRM_CLIENT_CAP_ATOMIC] first.
+//
+// This capability is always supported for atomic-capable drivers starting from kernel version 4.19.
+DRM_CLIENT_CAP_WRITEBACK_CONNECTORS :: 5;
+// `DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT`
+//
+// Drivers for para-virtualized hardware (e.g. vmwgfx, qxl, virtio and virtualbox) have additional
+// restrictions for cursor planes (thus making cursor planes on those drivers not truly universal,)
+// e.g. they need cursor planes to act like one would expect from a mouse cursor and have correctly
+// set hotspot properties. If this client cap is not set the DRM core will hide cursor plane on
+// those virtualized drivers because not setting it implies that the client is not capable of
+// dealing with those extra restictions. Clients which do set cursor hotspot and treat the cursor
+// plane like a mouse cursor should set this property. The client must enable
+// &[DRM_CLIENT_CAP_ATOMIC] first.
+//
+// Setting this property on drivers which do not special case cursor planes (i.e. non-virtualized
+// drivers) will return EOPNOTSUPP, which can be used by userspace to gauge requirements of the
+// hardware/drivers they're running on.
+//
+// This capability is always supported for atomic-capable virtualized drivers starting from kernel
+// version 6.6.
+DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT :: 6;
+// `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE`
+//
+// If set to 1 the DRM core will allow setting the `COLOR_PIPELINE` property on a &`drm_plane`, as
+// well as `drm_colorop` properties.
+//
+// Setting of these plane properties will be rejected when this client cap is set:
+//
+// - `COLOR_ENCODING`
+// - `COLOR_RANGE`
+//
+// The client must enable &[DRM_CLIENT_CAP_ATOMIC] first.
+DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE :: 7;
+DRM_SYNCOBJ_CREATE_SIGNALED :: 1 << 0x0;
+DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE :: 1 << 0x0;
+DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_TIMELINE :: 1 << 1;
+DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE :: 1 << 0x0;
+DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE :: 1 << 1;
+DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL :: 1 << 0x0;
+DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT :: 1 << 1;
+DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE :: 1 << 2; // wait for time point to become available
+DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE :: 1 << 3; // set fence deadline to `deadline_nsec`
+DRM_SYNCOBJ_QUERY_FLAGS_LAST_SUBMITTED :: 1 << 0x0; // last available point on timeline syncobj
+DRM_CRTC_SEQUENCE_RELATIVE :: 0x00000001; // sequence is relative to current
+DRM_CRTC_SEQUENCE_NEXT_ON_MISS :: 0x00000002; // Use next sequence if we've missed
+DRM_CLIENT_NAME_MAX_LEN :: 64;
+// DOC: overview
+//
+// DRM exposes many UAPI and structure definitions to have a consistent and standardized interface
+// with users. Userspace can refer to these structure definitions and UAPI formats to communicate to
+// drivers.
+DRM_CONNECTOR_NAME_LEN :: 32;
+DRM_DISPLAY_MODE_LEN :: 32;
+DRM_PROP_NAME_LEN :: 32;
+DRM_MODE_TYPE_BUILTIN :: 1<<0x0; // deprecated
+DRM_MODE_TYPE_CLOCK_C :: (1<<1) | DRM_MODE_TYPE_BUILTIN; // deprecated
+DRM_MODE_TYPE_CRTC_C :: (1<<2) | DRM_MODE_TYPE_BUILTIN; // deprecated
+DRM_MODE_TYPE_PREFERRED :: 1<<3;
+DRM_MODE_TYPE_DEFAULT :: 1<<4; // deprecated
+DRM_MODE_TYPE_USERDEF :: 1<<5;
+DRM_MODE_TYPE_DRIVER :: 1<<6;
+DRM_MODE_TYPE_ALL :: 104;
+// Video mode flags bit compatible with the xrandr RR_ definitions (bits 0-13)
+//
+// ABI warning: Existing userspace really expects the mode flags to match the xrandr definitions.
+// Any changes that don't match the xrandr definitions will likely need a new client cap or some
+// other mechanism to avoid breaking existing userspace. This includes allocating new flags in the
+// previously unused bits!
+DRM_MODE_FLAG_PHSYNC :: 1<<0x0;
+DRM_MODE_FLAG_NHSYNC :: 1<<1;
+DRM_MODE_FLAG_PVSYNC :: 1<<2;
+DRM_MODE_FLAG_NVSYNC :: 1<<3;
+DRM_MODE_FLAG_INTERLACE :: 1<<4;
+DRM_MODE_FLAG_DBLSCAN :: 1<<5;
+DRM_MODE_FLAG_CSYNC :: 1<<6;
+DRM_MODE_FLAG_PCSYNC :: 1<<7;
+DRM_MODE_FLAG_NCSYNC :: 1<<8;
+DRM_MODE_FLAG_HSKEW :: 1<<9; // hskew provided
+DRM_MODE_FLAG_BCAST :: 1<<10; // deprecated
+DRM_MODE_FLAG_PIXMUX :: 1<<11; // deprecated
+DRM_MODE_FLAG_DBLCLK :: 1<<12;
+DRM_MODE_FLAG_CLKDIV2 :: 1<<13;
+// When adding a new stereo mode don't forget to adjust `DRM_MODE_FLAGS_3D_MAX` (define not exposed
+// to user space).
+DRM_MODE_FLAG_3D_MASK :: 0x1f<<14;
+DRM_MODE_FLAG_3D_NONE :: 0x0<<14;
+DRM_MODE_FLAG_3D_FRAME_PACKING :: 1<<14;
+DRM_MODE_FLAG_3D_FIELD_ALTERNATIVE :: 2<<14;
+DRM_MODE_FLAG_3D_LINE_ALTERNATIVE :: 3<<14;
+DRM_MODE_FLAG_3D_SIDE_BY_SIDE_FULL :: 4<<14;
+DRM_MODE_FLAG_3D_L_DEPTH :: 5<<14;
+DRM_MODE_FLAG_3D_L_DEPTH_GFX_GFX_DEPTH :: 6<<14;
+DRM_MODE_FLAG_3D_TOP_AND_BOTTOM :: 7<<14;
+DRM_MODE_FLAG_3D_SIDE_BY_SIDE_HALF :: 8<<14;
+// Picture aspect ratio options
+DRM_MODE_PICTURE_ASPECT_NONE :: 0x0;
+DRM_MODE_PICTURE_ASPECT_4_3 :: 1;
+DRM_MODE_PICTURE_ASPECT_16_9 :: 2;
+DRM_MODE_PICTURE_ASPECT_64_27 :: 3;
+DRM_MODE_PICTURE_ASPECT_256_135 :: 4;
+// Content type options
+DRM_MODE_CONTENT_TYPE_NO_DATA :: 0x0;
+DRM_MODE_CONTENT_TYPE_GRAPHICS :: 1;
+DRM_MODE_CONTENT_TYPE_PHOTO :: 2;
+DRM_MODE_CONTENT_TYPE_CINEMA :: 3;
+DRM_MODE_CONTENT_TYPE_GAME :: 4;
+// Aspect ratio flag bitmask (4 bits 22:19)
+DRM_MODE_FLAG_PIC_AR_MASK :: 0x0F<<19;
+DRM_MODE_FLAG_PIC_AR_NONE :: DRM_MODE_PICTURE_ASPECT_NONE<<19;
+DRM_MODE_FLAG_PIC_AR_4_3 :: DRM_MODE_PICTURE_ASPECT_4_3<<19;
+DRM_MODE_FLAG_PIC_AR_16_9 :: DRM_MODE_PICTURE_ASPECT_16_9<<19;
+DRM_MODE_FLAG_PIC_AR_64_27 :: DRM_MODE_PICTURE_ASPECT_64_27<<19;
+DRM_MODE_FLAG_PIC_AR_256_135 :: DRM_MODE_PICTURE_ASPECT_256_135<<19;
+DRM_MODE_FLAG_ALL :: 521215;
+// DPMS flags bit compatible with the xorg definitions.
+DRM_MODE_DPMS_ON :: 0x0;
+DRM_MODE_DPMS_STANDBY :: 1;
+DRM_MODE_DPMS_SUSPEND :: 2;
+DRM_MODE_DPMS_OFF :: 3;
+// Unmodified timing (display or software can still scale)
+DRM_MODE_SCALE_NONE :: 0x0;
+DRM_MODE_SCALE_FULLSCREEN :: 1; // Full screen, ignore aspect
+DRM_MODE_SCALE_CENTER :: 2; // Centered, no scaling
+DRM_MODE_SCALE_ASPECT :: 3; // Full screen, preserve aspect
+// Dithering mode options
+DRM_MODE_DITHERING_OFF :: 0x0;
+DRM_MODE_DITHERING_ON :: 1;
+DRM_MODE_DITHERING_AUTO :: 2;
+// Dirty info options
+DRM_MODE_DIRTY_OFF :: 0x0;
+DRM_MODE_DIRTY_ON :: 1;
+DRM_MODE_DIRTY_ANNOTATE :: 2;
+// Link Status options
+DRM_MODE_LINK_STATUS_GOOD :: 0x0;
+DRM_MODE_LINK_STATUS_BAD :: 1;
+// `DRM_MODE_ROTATE_`<degrees>
+//
+// Signals that a drm plane is been rotated <degrees> degrees in counter clockwise direction.
+//
+// This define is provided as a convenience, looking up the property id using the name->prop id
+// lookup is the preferred method.
+DRM_MODE_ROTATE_0 :: 1<<0x0;
+DRM_MODE_ROTATE_90 :: 1<<1;
+DRM_MODE_ROTATE_180 :: 1<<2;
+DRM_MODE_ROTATE_270 :: 1<<3;
+// `DRM_MODE_ROTATE_MASK`
+//
+// Bitmask used to look for drm plane rotations.
+DRM_MODE_ROTATE_MASK :: 15;
+// `DRM_MODE_REFLECT_`<axis>
+//
+// Signals that the contents of a drm plane is reflected along the <axis> axis, in the same way as
+// mirroring. See kerneldoc chapter "Plane Composition Properties" for more details.
+//
+// This define is provided as a convenience, looking up the property id using the name->prop id
+// lookup is the preferred method.
+DRM_MODE_REFLECT_X :: 1<<4;
+DRM_MODE_REFLECT_Y :: 1<<5;
+// `DRM_MODE_REFLECT_MASK`
+//
+// Bitmask used to look for drm plane reflections.
+DRM_MODE_REFLECT_MASK :: 48;
+// Content Protection Flags
+DRM_MODE_CONTENT_PROTECTION_UNDESIRED :: 0x0;
+DRM_MODE_CONTENT_PROTECTION_DESIRED :: 1;
+DRM_MODE_CONTENT_PROTECTION_ENABLED :: 2;
+DRM_MODE_PRESENT_TOP_FIELD :: 1<<0x0;
+DRM_MODE_PRESENT_BOTTOM_FIELD :: 1<<1;
+DRM_MODE_ENCODER_NONE :: 0x0;
+DRM_MODE_ENCODER_DAC :: 1;
+DRM_MODE_ENCODER_TMDS :: 2;
+DRM_MODE_ENCODER_LVDS :: 3;
+DRM_MODE_ENCODER_TVDAC :: 4;
+DRM_MODE_ENCODER_VIRTUAL :: 5;
+DRM_MODE_ENCODER_DSI :: 6;
+DRM_MODE_ENCODER_DPMST :: 7;
+DRM_MODE_ENCODER_DPI :: 8;
+DRM_MODE_CONNECTOR_Unknown :: 0x0;
+DRM_MODE_CONNECTOR_VGA :: 1;
+DRM_MODE_CONNECTOR_DVII :: 2;
+DRM_MODE_CONNECTOR_DVID :: 3;
+DRM_MODE_CONNECTOR_DVIA :: 4;
+DRM_MODE_CONNECTOR_Composite :: 5;
+DRM_MODE_CONNECTOR_SVIDEO :: 6;
+DRM_MODE_CONNECTOR_LVDS :: 7;
+DRM_MODE_CONNECTOR_Component :: 8;
+DRM_MODE_CONNECTOR_9PinDIN :: 9;
+DRM_MODE_CONNECTOR_DisplayPort :: 10;
+DRM_MODE_CONNECTOR_HDMIA :: 11;
+DRM_MODE_CONNECTOR_HDMIB :: 12;
+DRM_MODE_CONNECTOR_TV :: 13;
+DRM_MODE_CONNECTOR_eDP :: 14;
+DRM_MODE_CONNECTOR_VIRTUAL :: 15;
+DRM_MODE_CONNECTOR_DSI :: 16;
+DRM_MODE_CONNECTOR_DPI :: 17;
+DRM_MODE_CONNECTOR_WRITEBACK :: 18;
+DRM_MODE_CONNECTOR_SPI :: 19;
+DRM_MODE_CONNECTOR_USB :: 20;
+DRM_MODE_PROP_PENDING :: 1<<0x0; // deprecated, do not use
+DRM_MODE_PROP_RANGE :: 1<<1;
+DRM_MODE_PROP_IMMUTABLE :: 1<<2;
+DRM_MODE_PROP_ENUM :: 1<<3; // enumerated type with text strings
+DRM_MODE_PROP_BLOB :: 1<<4;
+DRM_MODE_PROP_BITMASK :: 1<<5; // bitmask of enumerated types
+// non-extended types: legacy bitmask, one bit per type:
+DRM_MODE_PROP_LEGACY_TYPE :: 58;
+// extended-types: rather than continue to consume a bit per type, grab a chunk of the bits to use
+// as integer type id.
+DRM_MODE_PROP_EXTENDED_TYPE :: 0x0000ffc0;
+// the `PROP_ATOMIC` flag is used to hide properties from userspace that is not aware of atomic
+// properties. This is mostly to work around older userspace (DDX drivers) that read/write each prop
+// they find, without being aware that this could be triggering a lengthy modeset.
+DRM_MODE_PROP_ATOMIC :: cast(u32) (0x80000000);
+DRM_MODE_OBJECT_CRTC :: cast(u32) (0xcccccccc);
+DRM_MODE_OBJECT_CONNECTOR :: cast(u32) (0xc0c0c0c0);
+DRM_MODE_OBJECT_ENCODER :: cast(u32) (0xe0e0e0e0);
+DRM_MODE_OBJECT_MODE :: cast(u32) (0xdededede);
+DRM_MODE_OBJECT_PROPERTY :: cast(u32) (0xb0b0b0b0);
+DRM_MODE_OBJECT_FB :: cast(u32) (0xfbfbfbfb);
+DRM_MODE_OBJECT_BLOB :: cast(u32) (0xbbbbbbbb);
+DRM_MODE_OBJECT_PLANE :: cast(u32) (0xeeeeeeee);
+DRM_MODE_OBJECT_COLOROP :: cast(u32) (0xfafafafa);
+DRM_MODE_OBJECT_ANY :: 0x0;
+DRM_MODE_FB_INTERLACED :: 1<<0x0; // for interlaced framebuffers
+DRM_MODE_FB_MODIFIERS :: 1<<1; // enables ->modifier[]
+DRM_MODE_FB_DIRTY_ANNOTATE_COPY :: 0x01;
+DRM_MODE_FB_DIRTY_ANNOTATE_FILL :: 0x02;
+DRM_MODE_FB_DIRTY_FLAGS :: 0x03;
+DRM_MODE_FB_DIRTY_MAX_CLIPS :: 256;
+DRM_MODE_CURSOR_BO :: 0x01;
+DRM_MODE_CURSOR_MOVE :: 0x02;
+DRM_MODE_CURSOR_FLAGS :: 0x03;
+// `DRM_MODE_PAGE_FLIP_EVENT`
+//
+// Request that the kernel sends back a vblank event (see struct [drm_event_vblank]) with the
+// &[DRM_EVENT_FLIP_COMPLETE] type when the page-flip is done.
+//
+// When used with atomic uAPI, one event will be delivered per CRTC included in the atomic commit. A
+// CRTC is included in an atomic commit if one of its properties is set, or if a property is set on
+// a connector or plane linked via the `CRTC_ID` property to the CRTC. At least one CRTC must be
+// included, and all pulled in CRTCs must be either previously or newly powered on (in other words,
+// a powered off CRTC which stays off cannot be included in the atomic commit).
+DRM_MODE_PAGE_FLIP_EVENT :: 0x01;
+// `DRM_MODE_PAGE_FLIP_ASYNC`
+//
+// Request that the page-flip is performed as soon as possible, ie. with no delay due to waiting for
+// vblank. This may cause tearing to be visible on the screen.
+//
+// When used with atomic uAPI, the driver will return an error if the hardware doesn't support
+// performing an asynchronous page-flip for this update. User-space should handle this, e.g. by
+// falling back to a regular page-flip.
+//
+// Note, some hardware might need to perform one last synchronous page-flip before being able to
+// switch to asynchronous page-flips. As an exception, the driver will return success even though
+// that first page-flip is not asynchronous.
+DRM_MODE_PAGE_FLIP_ASYNC :: 0x02;
+DRM_MODE_PAGE_FLIP_TARGET_ABSOLUTE :: 0x4;
+DRM_MODE_PAGE_FLIP_TARGET_RELATIVE :: 0x8;
+DRM_MODE_PAGE_FLIP_TARGET :: 12;
+// `DRM_MODE_PAGE_FLIP_FLAGS`
+//
+// Bitmask of flags suitable for &drm_mode_crtc_page_flip_target.flags.
+DRM_MODE_PAGE_FLIP_FLAGS :: 15;
+// `DRM_MODE_ATOMIC_TEST_ONLY`
+//
+// Do not apply the atomic commit, instead check whether the hardware supports this configuration.
+//
+// See &drm_mode_config_funcs.atomic_check for more details on test-only commits.
+DRM_MODE_ATOMIC_TEST_ONLY :: 0x0100;
+// `DRM_MODE_ATOMIC_NONBLOCK`
+//
+// Do not block while applying the atomic commit. The &`DRM_IOCTL_MODE_ATOMIC` IOCTL returns
+// immediately instead of waiting for the changes to be applied in hardware. Note, the driver will
+// still check that the update can be applied before retuning.
+DRM_MODE_ATOMIC_NONBLOCK :: 0x0200;
+// `DRM_MODE_ATOMIC_ALLOW_MODESET`
+//
+// Allow the update to result in temporary or transient visible artifacts while the update is being
+// applied. Applying the update may also take significantly more time than a page flip. All visual
+// artifacts will disappear by the time the update is completed, as signalled through the vblank
+// event's timestamp (see struct [drm_event_vblank]).
+//
+// This flag must be set when the KMS update might cause visible artifacts. Without this flag such
+// KMS update will return a EINVAL error. What kind of update may cause visible artifacts depends on
+// the driver and the hardware. User-space that needs to know beforehand if an update might cause
+// visible artifacts can use &[DRM_MODE_ATOMIC_TEST_ONLY] without &`DRM_MODE_ATOMIC_ALLOW_MODESET`
+// to see if it fails.
+//
+// To the best of the driver's knowledge, visual artifacts are guaranteed to not appear when this
+// flag is not set. Some sinks might display visual artifacts outside of the driver's control.
+DRM_MODE_ATOMIC_ALLOW_MODESET :: 0x0400;
+// `DRM_MODE_ATOMIC_FLAGS`
+//
+// Bitfield of flags accepted by the &`DRM_IOCTL_MODE_ATOMIC` IOCTL in &drm_mode_atomic.flags.
+DRM_MODE_ATOMIC_FLAGS :: 1795;
+FORMAT_BLOB_CURRENT :: 1;
+DRM_IOCTL_BASE :: 100;
+// Device specific ioctls should only be in their respective headers The device specific ioctl range
+// is from 0x40 to 0x9f. Generic IOCTLS restart at 0xA0.
+//
+// See also: `drmCommandNone()`, `drmCommandRead()`, `drmCommandWrite()`, and
+// `drmCommandReadWrite()`.
+DRM_COMMAND_BASE :: 0x40;
+DRM_COMMAND_END :: 0xA0;
+// `DRM_EVENT_VBLANK` - vertical blanking event
+//
+// This event is sent in response to &`DRM_IOCTL_WAIT_VBLANK` with the &`_DRM_VBLANK_EVENT` flag
+// set.
+//
+// The event payload is a struct [drm_event_vblank].
+DRM_EVENT_VBLANK :: 0x01;
+// `DRM_EVENT_FLIP_COMPLETE` - page-flip completion event
+//
+// This event is sent in response to an atomic commit or legacy page-flip with the
+// &[DRM_MODE_PAGE_FLIP_EVENT] flag set.
+//
+// The event payload is a struct [drm_event_vblank].
+DRM_EVENT_FLIP_COMPLETE :: 0x02;
+// `DRM_EVENT_CRTC_SEQUENCE` - CRTC sequence event
+//
+// This event is sent in response to &`DRM_IOCTL_CRTC_QUEUE_SEQUENCE`.
+//
+// The event payload is a struct [drm_event_crtc_sequence].
+DRM_EVENT_CRTC_SEQUENCE :: 0x03;
+// Feature defines
+//
+// Just because these are defined doesn't mean that the kernel can do that feature, its just for new
+// code vs old libdrm.
+DRM_MODE_FEATURE_KMS :: 1;
+DRM_MODE_FEATURE_DIRTYFB :: 1;
+DRM_PLANE_TYPE_OVERLAY :: 0x0;
+DRM_PLANE_TYPE_PRIMARY :: 1;
+DRM_PLANE_TYPE_CURSOR :: 2;
 WLR_SWAPCHAIN_CAP :: 4;
 // [*Real* modifiers][real modifier] names are hardcoded in xkbcommon.
 //
@@ -6798,6 +7291,1893 @@ wlr_session_change_vt :: (session: *wlr_session, vt: u32) -> bool #c_call #forei
 //
 // On error, or if no device was found, -1 is returned.
 wlr_session_find_gpus :: (session: *wlr_session, ret_len: u64, ret: **wlr_device) -> s64 #c_call #foreign libwlroots_0_20;
+wlr_drm_backend :: struct {} // Native incomplete type; pointers only.
+_drmModeModeInfo :: struct {
+ clock: u32 #align 4;
+ hdisplay: u16;
+ hsync_start: u16;
+ hsync_end: u16;
+ htotal: u16;
+ hskew: u16;
+ vdisplay: u16;
+ vsync_start: u16;
+ vsync_end: u16;
+ vtotal: u16;
+ vscan: u16;
+ vrefresh: u32;
+ flags: u32;
+ type: u32;
+ name: [32] u8;
+}
+drmModeModeInfo :: _drmModeModeInfo;
+wlr_drm_lease :: struct {
+ fd: s32 #align 8;
+ lessee_id: u32;
+ backend: *wlr_drm_backend;
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ data: *void;
+}
+// Creates a DRM backend using the specified GPU file descriptor (typically from a device node in
+// /dev/dri).
+//
+// To slave this to another DRM backend, pass it as the parent (which _must_ be a DRM backend, other
+// kinds of backends raise SIGABRT).
+wlr_drm_backend_create :: (session: *wlr_session, dev: *wlr_device, parent: *wlr_backend) -> *wlr_backend #c_call #foreign libwlroots_0_20;
+wlr_backend_is_drm :: (backend: *wlr_backend) -> bool #c_call #foreign libwlroots_0_20;
+wlr_output_is_drm :: (output: *wlr_output) -> bool #c_call #foreign libwlroots_0_20;
+// Get the parent DRM backend, if any.
+wlr_drm_backend_get_parent :: (backend: *wlr_backend) -> *wlr_backend #c_call #foreign libwlroots_0_20;
+// Get the KMS connector object ID.
+wlr_drm_connector_get_id :: (output: *wlr_output) -> u32 #c_call #foreign libwlroots_0_20;
+// Tries to open non-master DRM FD. The compositor must not call `drmSetMaster()` on the returned
+// FD.
+//
+// Returns a valid opened DRM FD, or -1 on error.
+wlr_drm_backend_get_non_master_fd :: (backend: *wlr_backend) -> s32 #c_call #foreign libwlroots_0_20;
+// Leases the given outputs to the caller. The outputs must be from the associated DRM backend.
+//
+// Returns NULL on error.
+wlr_drm_create_lease :: (outputs: **wlr_output, n_outputs: u64, lease_fd: *s32) -> *wlr_drm_lease #c_call #foreign libwlroots_0_20;
+// Terminates and destroys a given lease.
+//
+// The outputs will be owned again by the backend.
+wlr_drm_lease_terminate :: (lease: *wlr_drm_lease) -> void #c_call #foreign libwlroots_0_20;
+// Add mode to the list of available modes.
+wlr_drm_connector_add_mode :: (output: *wlr_output, mode: *drmModeModeInfo) -> *wlr_output_mode #c_call #foreign libwlroots_0_20;
+// Get the raw DRM mode information from a struct [wlr_output_mode].
+//
+// The mode passed in must belong to a DRM output.
+wlr_drm_mode_get_info :: (mode: *wlr_output_mode) -> *drmModeModeInfo #c_call #foreign libwlroots_0_20;
+// Get the connector's panel orientation.
+//
+// On some devices the panel is mounted in the casing in such a way that the top side of the panel
+// does not match with the top side of the device. This function returns the output transform which
+// needs to be applied to compensate for this.
+wlr_drm_connector_get_panel_orientation :: (output: *wlr_output) -> wl_output_transform #c_call #foreign libwlroots_0_20;
+drm_handle_t :: u32;
+drm_context_t :: u32;
+drm_drawable_t :: u32;
+drm_magic_t :: u32;
+// Cliprect.
+//
+// **Warning:** If you change this structure, make sure you change XF86DRIClipRectRec in the server
+// as well
+//
+// **Note:** KW: Actually it's illegal to change either for backwards-compatibility reasons.
+drm_clip_rect :: struct {
+ x1: u16 #align 2;
+ y1: u16;
+ x2: u16;
+ y2: u16;
+}
+// Drawable information.
+drm_drawable_info :: struct {
+ num_rects: u32 #align 8;
+ rects: *drm_clip_rect;
+}
+// Texture region,
+drm_tex_region :: struct {
+ next: u8 #align 4;
+ prev: u8;
+ in_use: u8;
+ padding: u8;
+ age: u32;
+}
+// Hardware lock.
+//
+// The lock structure is a simple cache-line aligned integer. To avoid processor bus contention on a
+// multiprocessor system, there should not be any other data stored in the same cache line.
+drm_hw_lock :: struct {
+ lock: u32 #align 4; // lock variable
+ padding: [60] u8; // Pad to cache line
+}
+// `DRM_IOCTL_VERSION` ioctl argument type.
+//
+// See also: `drmGetVersion().`
+drm_version :: struct {
+ version_major: s32 #align 8; // Major version
+ version_minor: s32; // Minor version
+ version_patchlevel: s32; // Patch level
+ name_len: u64; // Length of name buffer
+ name: *u8; // Name of driver
+ date_len: u64; // Length of date buffer
+ date: *u8; // User-space buffer to hold date
+ desc_len: u64; // Length of desc buffer
+ desc: *u8; // User-space buffer to hold desc
+}
+// `DRM_IOCTL_GET_UNIQUE` ioctl argument type.
+//
+// See also: `drmGetBusid()` and `drmSetBusId()`.
+drm_unique :: struct {
+ unique_len: u64 #align 8; // Length of unique
+ unique: *u8; // Unique name for driver instantiation
+}
+drm_list :: struct {
+ count: s32 #align 8; // Length of user-space structures
+ version: *drm_version;
+}
+drm_block :: struct {
+ unused: s32 #align 4;
+}
+// `DRM_IOCTL_CONTROL` ioctl argument type.
+//
+// See also: `drmCtlInstHandler()` and `drmCtlUninstHandler()`.
+drm_control :: struct {
+ DRM :: enum u32 {
+  ADD_COMMAND :: cast(u32) (0);
+  DRM_ADD_COMMAND :: ADD_COMMAND;
+  RM_COMMAND :: cast(u32) (1);
+  DRM_RM_COMMAND :: RM_COMMAND;
+  INST_HANDLER :: cast(u32) (2);
+  DRM_INST_HANDLER :: INST_HANDLER;
+  UNINST_HANDLER :: cast(u32) (3);
+  DRM_UNINST_HANDLER :: UNINST_HANDLER;
+ }
+ func: DRM #align 4;
+ irq: s32;
+}
+// Type of memory to map.
+drm_map_type :: enum u32 {
+ FRAME_BUFFER :: cast(u32) (0); // WC (no caching), no core dump
+ _DRM_FRAME_BUFFER :: FRAME_BUFFER;
+ REGISTERS :: cast(u32) (1); // no caching, no core dump
+ _DRM_REGISTERS :: REGISTERS;
+ SHM :: cast(u32) (2); // shared, cached
+ _DRM_SHM :: SHM;
+ AGP :: cast(u32) (3); // AGP/GART
+ _DRM_AGP :: AGP;
+ SCATTER_GATHER :: cast(u32) (4); // Scatter/gather memory for PCI DMA
+ _DRM_SCATTER_GATHER :: SCATTER_GATHER;
+ CONSISTENT :: cast(u32) (5); // Consistent memory for PCI DMA
+ _DRM_CONSISTENT :: CONSISTENT;
+}
+// Memory mapping flags.
+drm_map_flags :: enum u32 {
+ RESTRICTED :: cast(u32) (1); // Cannot be mapped to user-virtual
+ _DRM_RESTRICTED :: RESTRICTED;
+ READ_ONLY :: cast(u32) (2);
+ _DRM_READ_ONLY :: READ_ONLY;
+ LOCKED :: cast(u32) (4); // shared, cached, locked
+ _DRM_LOCKED :: LOCKED;
+ KERNEL :: cast(u32) (8); // kernel requires access
+ _DRM_KERNEL :: KERNEL;
+ WRITE_COMBINING :: cast(u32) (16); // use write-combining if available
+ _DRM_WRITE_COMBINING :: WRITE_COMBINING;
+ CONTAINS_LOCK :: cast(u32) (32); // SHM page that contains lock
+ _DRM_CONTAINS_LOCK :: CONTAINS_LOCK;
+ REMOVABLE :: cast(u32) (64); // Removable mapping
+ _DRM_REMOVABLE :: REMOVABLE;
+ DRIVER :: cast(u32) (128); // Managed by driver
+ _DRM_DRIVER :: DRIVER;
+}
+drm_ctx_priv_map :: struct {
+ ctx_id: u32 #align 8; // Context requesting private mapping
+ handle: *void; // Handle of map
+}
+// `DRM_IOCTL_GET_MAP`, `DRM_IOCTL_ADD_MAP` and `DRM_IOCTL_RM_MAP` ioctls argument type.
+//
+// See also: `drmAddMap().`
+drm_map :: struct {
+ offset: u64 #align 8; // Requested physical address (0 for SAREA)
+ size: u64; // Requested physical size (bytes)
+ type: drm_map_type; // Type of memory to map
+ flags: drm_map_flags; // Flags
+// User-space: "Handle" to pass to `mmap()` Kernel-space: kernel-virtual address
+ handle: *void;
+ mtrr: s32; // MTRR slot used
+}
+// `DRM_IOCTL_GET_CLIENT` ioctl argument type.
+drm_client :: struct {
+ idx: s32 #align 8; // Which client desired?
+ auth: s32; // Is client authenticated?
+ pid: u64; // Process ID
+ uid: u64; // User ID
+ magic: u64; // Magic
+ iocs: u64; // Ioctl count
+}
+drm_stat_type :: enum u32 {
+ LOCK :: cast(u32) (0);
+ _DRM_STAT_LOCK :: LOCK;
+ OPENS :: cast(u32) (1);
+ _DRM_STAT_OPENS :: OPENS;
+ CLOSES :: cast(u32) (2);
+ _DRM_STAT_CLOSES :: CLOSES;
+ IOCTLS :: cast(u32) (3);
+ _DRM_STAT_IOCTLS :: IOCTLS;
+ LOCKS :: cast(u32) (4);
+ _DRM_STAT_LOCKS :: LOCKS;
+ UNLOCKS :: cast(u32) (5);
+ _DRM_STAT_UNLOCKS :: UNLOCKS;
+ VALUE :: cast(u32) (6); // Generic value
+ _DRM_STAT_VALUE :: VALUE;
+ BYTE :: cast(u32) (7); // Generic byte counter (1024bytes/K)
+ _DRM_STAT_BYTE :: BYTE;
+ COUNT :: cast(u32) (8); // Generic non-byte counter (1000/k)
+ _DRM_STAT_COUNT :: COUNT;
+
+ IRQ :: cast(u32) (9); // IRQ
+ _DRM_STAT_IRQ :: IRQ;
+ PRIMARY :: cast(u32) (10); // Primary DMA bytes
+ _DRM_STAT_PRIMARY :: PRIMARY;
+ SECONDARY :: cast(u32) (11); // Secondary DMA bytes
+ _DRM_STAT_SECONDARY :: SECONDARY;
+ DMA :: cast(u32) (12); // DMA
+ _DRM_STAT_DMA :: DMA;
+ SPECIAL :: cast(u32) (13); // Special DMA (e.g., priority or polled)
+ _DRM_STAT_SPECIAL :: SPECIAL;
+ MISSED :: cast(u32) (14); // Missed DMA opportunity
+ _DRM_STAT_MISSED :: MISSED;
+}
+// `DRM_IOCTL_GET_STATS` ioctl argument type.
+drm_stats :: struct {
+ count: u64 #align 8;
+ data: [15] struct {
+  value: u64 #align 8;
+  type: drm_stat_type;
+ };
+}
+// Hardware locking flags.
+drm_lock_flags :: enum u32 {
+ LOCK_READY :: cast(u32) (1); // Wait until hardware is ready for DMA
+ _DRM_LOCK_READY :: LOCK_READY;
+ LOCK_QUIESCENT :: cast(u32) (2); // Wait until hardware quiescent
+ _DRM_LOCK_QUIESCENT :: LOCK_QUIESCENT;
+ LOCK_FLUSH :: cast(u32) (4); // Flush this context's DMA queue first
+ _DRM_LOCK_FLUSH :: LOCK_FLUSH;
+ LOCK_FLUSH_ALL :: cast(u32) (8); // Flush all DMA queues first
+ _DRM_LOCK_FLUSH_ALL :: LOCK_FLUSH_ALL;
+ HALT_ALL_QUEUES :: cast(u32) (16); // Halt all current and future queues
+ _DRM_HALT_ALL_QUEUES :: HALT_ALL_QUEUES;
+ HALT_CUR_QUEUES :: cast(u32) (32); // Halt all current queues
+ _DRM_HALT_CUR_QUEUES :: HALT_CUR_QUEUES;
+}
+// `DRM_IOCTL_LOCK`, `DRM_IOCTL_UNLOCK` and `DRM_IOCTL_FINISH` ioctl argument type.
+//
+// See also: `drmGetLock()` and `drmUnlock()`.
+drm_lock :: struct {
+ _context: s32 #align 4;
+ flags: drm_lock_flags;
+}
+// DMA flags
+//
+// **Warning:** These values *must* match xf86drm.h.
+//
+// See also: `drm_dma.`
+drm_dma_flags :: enum u32 {
+// Block until buffer dispatched.
+//
+// **Note:** The buffer may not yet have been processed by the hardware -- getting a hardware lock
+// with the hardware quiescent will ensure that the buffer has been processed.
+ BLOCK :: cast(u32) (1);
+ _DRM_DMA_BLOCK :: BLOCK;
+ WHILE_LOCKED :: cast(u32) (2); // Dispatch while lock held
+ _DRM_DMA_WHILE_LOCKED :: WHILE_LOCKED;
+ PRIORITY :: cast(u32) (4); // High priority dispatch
+ _DRM_DMA_PRIORITY :: PRIORITY;
+
+ WAIT :: cast(u32) (16); // Wait for free buffers
+ _DRM_DMA_WAIT :: WAIT;
+ SMALLER_OK :: cast(u32) (32); // Smaller-than-requested buffers OK
+ _DRM_DMA_SMALLER_OK :: SMALLER_OK;
+ LARGER_OK :: cast(u32) (64); // Larger-than-requested buffers OK
+ _DRM_DMA_LARGER_OK :: LARGER_OK;
+}
+// `DRM_IOCTL_ADD_BUFS` and `DRM_IOCTL_MARK_BUFS` ioctl argument type.
+//
+// See also: `drmAddBufs().`
+drm_buf_desc :: struct {
+ count: s32 #align 8; // Number of buffers of this size
+ size: s32; // Size in bytes
+ low_mark: s32; // Low water mark
+ high_mark: s32; // High water mark
+ _DRM :: enum u32 {
+  PAGE_ALIGN :: cast(u32) (1); // Align on page boundaries for DMA
+  _DRM_PAGE_ALIGN :: PAGE_ALIGN;
+  AGP_BUFFER :: cast(u32) (2); // Buffer is in AGP space
+  _DRM_AGP_BUFFER :: AGP_BUFFER;
+  SG_BUFFER :: cast(u32) (4); // Scatter/gather memory buffer
+  _DRM_SG_BUFFER :: SG_BUFFER;
+  FB_BUFFER :: cast(u32) (8); // Buffer is in frame buffer
+  _DRM_FB_BUFFER :: FB_BUFFER;
+  PCI_BUFFER_RO :: cast(u32) (16); // Map PCI DMA buffer read-only
+  _DRM_PCI_BUFFER_RO :: PCI_BUFFER_RO;
+ }
+ flags: _DRM;
+// Start address of where the AGP buffers are in the AGP aperture
+ agp_start: u64;
+}
+// `DRM_IOCTL_INFO_BUFS` ioctl argument type.
+drm_buf_info :: struct {
+ count: s32 #align 8; // Entries in list
+ list: *drm_buf_desc;
+}
+// `DRM_IOCTL_FREE_BUFS` ioctl argument type.
+drm_buf_free :: struct {
+ count: s32 #align 8;
+ list: *s32;
+}
+// Buffer information
+//
+// See also: `drm_buf_map.`
+drm_buf_pub :: struct {
+ idx: s32 #align 8; // Index into the master buffer list
+ total: s32; // Buffer size
+ used: s32; // Amount of buffer in use (for DMA)
+ address: *void; // Address of buffer
+}
+// `DRM_IOCTL_MAP_BUFS` ioctl argument type.
+drm_buf_map :: struct {
+ count: s32 #align 8; // Length of the buffer list
+ virtual: *void; // Mmap'd area in user-virtual
+ list: *drm_buf_pub; // Buffer information
+}
+// `DRM_IOCTL_DMA` ioctl argument type.
+//
+// Indices here refer to the offset into the buffer list in `drm_buf_get`.
+//
+// See also: `drmDMA().`
+drm_dma :: struct {
+ _context: s32 #align 8; // Context handle
+ send_count: s32; // Number of buffers to send
+ send_indices: *s32; // List of handles to buffers
+ send_sizes: *s32; // Lengths of data to send
+ flags: drm_dma_flags; // Flags
+ request_count: s32; // Number of buffers requested
+ request_size: s32; // Desired size for buffers
+ request_indices: *s32; // Buffer information
+ request_sizes: *s32;
+ granted_count: s32; // Number of buffers granted
+}
+drm_ctx_flags :: enum u32 {
+ PRESERVED :: cast(u32) (1);
+ _DRM_CONTEXT_PRESERVED :: PRESERVED;
+ _2DONLY :: cast(u32) (2);
+ _DRM_CONTEXT_2DONLY :: _2DONLY;
+}
+// `DRM_IOCTL_ADD_CTX` ioctl argument type.
+//
+// See also: `drmCreateContext()` and `drmDestroyContext()`.
+drm_ctx :: struct {
+ handle: drm_context_t #align 4;
+ flags: drm_ctx_flags;
+}
+// `DRM_IOCTL_RES_CTX` ioctl argument type.
+drm_ctx_res :: struct {
+ count: s32 #align 8;
+ contexts: *drm_ctx;
+}
+// `DRM_IOCTL_ADD_DRAW` and `DRM_IOCTL_RM_DRAW` ioctl argument type.
+drm_draw :: struct {
+ handle: drm_drawable_t #align 4;
+}
+// `DRM_IOCTL_UPDATE_DRAW` ioctl argument type.
+drm_drawable_info_type_t :: enum u32 {
+ DRM_DRAWABLE_CLIPRECTS :: cast(u32) (0);
+}
+drm_update_draw :: struct {
+ handle: drm_drawable_t #align 8;
+ type: u32;
+ num: u32;
+ data: u64;
+}
+// `DRM_IOCTL_GET_MAGIC` and `DRM_IOCTL_AUTH_MAGIC` ioctl argument type.
+drm_auth :: struct {
+ magic: drm_magic_t #align 4;
+}
+// `DRM_IOCTL_IRQ_BUSID` ioctl argument type.
+//
+// See also: `drmGetInterruptFromBusID().`
+drm_irq_busid :: struct {
+ irq: s32 #align 4; // IRQ number
+ busnum: s32; // bus number
+ devnum: s32; // device number
+ funcnum: s32; // function number
+}
+drm_vblank_seq_type :: enum u32 {
+ ABSOLUTE :: cast(u32) (0); // Wait for specific vblank sequence number
+ _DRM_VBLANK_ABSOLUTE :: ABSOLUTE;
+ RELATIVE :: cast(u32) (1); // Wait for given number of vblanks
+ _DRM_VBLANK_RELATIVE :: RELATIVE;
+// bits 1-6 are reserved for high crtcs
+ HIGH_CRTC_MASK :: cast(u32) (62);
+ _DRM_VBLANK_HIGH_CRTC_MASK :: HIGH_CRTC_MASK;
+ EVENT :: cast(u32) (67108864); // Send event instead of blocking
+ _DRM_VBLANK_EVENT :: EVENT;
+ FLIP :: cast(u32) (134217728); // Scheduled buffer swap should flip
+ _DRM_VBLANK_FLIP :: FLIP;
+ NEXTONMISS :: cast(u32) (268435456); // If missed, wait for next vblank
+ _DRM_VBLANK_NEXTONMISS :: NEXTONMISS;
+ SECONDARY :: cast(u32) (536870912); // Secondary display controller
+ _DRM_VBLANK_SECONDARY :: SECONDARY;
+ SIGNAL :: cast(u32) (1073741824); // Send signal instead of blocking, unsupported
+ _DRM_VBLANK_SIGNAL :: SIGNAL;
+}
+drm_wait_vblank_request :: struct {
+ type: drm_vblank_seq_type #align 8;
+ sequence: u32;
+ signal: u64;
+}
+drm_wait_vblank_reply :: struct {
+ type: drm_vblank_seq_type #align 8;
+ sequence: u32;
+ tval_sec: s64;
+ tval_usec: s64;
+}
+// `DRM_IOCTL_WAIT_VBLANK` ioctl argument type.
+//
+// See also: `drmWaitVBlank().`
+drm_wait_vblank :: union {
+ request: drm_wait_vblank_request #align 8;
+ reply: drm_wait_vblank_reply;
+}
+// `DRM_IOCTL_MODESET_CTL` ioctl argument type
+//
+// See also: `drmModesetCtl().`
+drm_modeset_ctl :: struct {
+ crtc: u32 #align 4;
+ cmd: u32;
+}
+// `DRM_IOCTL_AGP_ENABLE` ioctl argument type.
+//
+// See also: `drmAgpEnable().`
+drm_agp_mode :: struct {
+ mode: u64 #align 8; // AGP mode
+}
+// `DRM_IOCTL_AGP_ALLOC` and `DRM_IOCTL_AGP_FREE` ioctls argument type.
+//
+// See also: `drmAgpAlloc()` and `drmAgpFree()`.
+drm_agp_buffer :: struct {
+ size: u64 #align 8; // In bytes -- will round to page boundary
+ handle: u64; // Used for binding / unbinding
+ type: u64; // Type of memory to allocate
+ physical: u64; // Physical used by i810
+}
+// `DRM_IOCTL_AGP_BIND` and `DRM_IOCTL_AGP_UNBIND` ioctls argument type.
+//
+// See also: `drmAgpBind()` and `drmAgpUnbind()`.
+drm_agp_binding :: struct {
+ handle: u64 #align 8; // From [drm_agp_buffer]
+ offset: u64; // In bytes -- will round to page boundary
+}
+// `DRM_IOCTL_AGP_INFO` ioctl argument type.
+//
+// See also: `drmAgpVersionMajor()`, `drmAgpVersionMinor()`, `drmAgpGetMode()`
+// `drmAgpBase()`, `drmAgpSize()`, `drmAgpMemoryUsed()`, `drmAgpMemoryAvail()`, `drmAgpVendorId()`
+// and `drmAgpDeviceId()`.
+drm_agp_info :: struct {
+ agp_version_major: s32 #align 8;
+ agp_version_minor: s32;
+ mode: u64;
+ aperture_base: u64; // physical address
+ aperture_size: u64; // bytes
+ memory_allowed: u64; // bytes
+ memory_used: u64;
+// PCI information
+ id_vendor: u16;
+ id_device: u16;
+}
+// `DRM_IOCTL_SG_ALLOC` ioctl argument type.
+drm_scatter_gather :: struct {
+ size: u64 #align 8; // In bytes -- will round to page boundary
+ handle: u64; // Used for mapping / unmapping
+}
+// `DRM_IOCTL_SET_VERSION` ioctl argument type.
+drm_set_version :: struct {
+ drm_di_major: s32 #align 4;
+ drm_di_minor: s32;
+ drm_dd_major: s32;
+ drm_dd_minor: s32;
+}
+// struct `drm_gem_close` - Argument for &`DRM_IOCTL_GEM_CLOSE` ioctl.
+//
+// - handle: Handle of the object to be closed.
+// - pad: Padding.
+//
+// Releases the handle to an mm object.
+drm_gem_close :: struct {
+ handle: u32 #align 4;
+ pad: u32;
+}
+// struct `drm_gem_flink` - Argument for &`DRM_IOCTL_GEM_FLINK` ioctl.
+//
+// - handle: Handle for the object being named.
+// - name: Returned global name.
+//
+// Create a global name for an object, returning the name.
+//
+// Note that the name does not hold a reference; when the object is freed, the name goes away.
+drm_gem_flink :: struct {
+ handle: u32 #align 4;
+ name: u32;
+}
+// struct `drm_gem_open` - Argument for &`DRM_IOCTL_GEM_OPEN` ioctl.
+//
+// - name: Name of object being opened.
+// - handle: Returned handle for the object.
+// - size: Returned size of the object
+//
+// Open an object using the global name, returning a handle and the size.
+//
+// This handle (of course) holds a reference to the object, so the object will not go away until the
+// handle is deleted.
+drm_gem_open :: struct {
+ name: u32 #align 8;
+ handle: u32;
+ size: u64;
+}
+// struct `drm_gem_change_handle` - Argument for &`DRM_IOCTL_GEM_CHANGE_HANDLE` ioctl.
+//
+// - handle: The handle of a gem object.
+// - new_handle: An available gem handle.
+//
+// This ioctl changes the handle of a GEM object to the specified one. The new handle must be
+// unused. On success the old handle is closed and all further IOCTL should refer to the new handle
+// only. Calls to `DRM_IOCTL_PRIME_FD_TO_HANDLE` will return the new handle.
+drm_gem_change_handle :: struct {
+ handle: u32 #align 4;
+ new_handle: u32;
+}
+// `DRM_IOCTL_GET_CAP` ioctl argument type
+drm_get_cap :: struct {
+ capability: u64 #align 8;
+ value: u64;
+}
+// `DRM_IOCTL_SET_CLIENT_CAP` ioctl argument type
+drm_set_client_cap :: struct {
+ capability: u64 #align 8;
+ value: u64;
+}
+drm_prime_handle :: struct {
+ handle: u32 #align 4;
+// Flags.. only applicable for handle->fd
+ flags: u32;
+// Returned dmabuf file descriptor
+ fd: s32;
+}
+drm_syncobj_create :: struct {
+ handle: u32 #align 4;
+ flags: u32;
+}
+drm_syncobj_destroy :: struct {
+ handle: u32 #align 4;
+ pad: u32;
+}
+drm_syncobj_handle :: struct {
+ handle: u32 #align 8;
+ flags: u32;
+ fd: s32;
+ pad: u32;
+ point: u64;
+}
+drm_syncobj_transfer :: struct {
+ src_handle: u32 #align 8;
+ dst_handle: u32;
+ src_point: u64;
+ dst_point: u64;
+ flags: u32;
+ pad: u32;
+}
+drm_syncobj_wait :: struct {
+ handles: u64 #align 8;
+// absolute timeout
+ timeout_nsec: s64;
+ count_handles: u32;
+ flags: u32;
+ first_signaled: u32; // only valid when not waiting all
+ pad: u32;
+// `deadline_nsec` - fence deadline hint
+//
+// Deadline hint, in absolute `CLOCK_MONOTONIC`, to set on backing fence(s) if the
+// [DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE] flag is set.
+ deadline_nsec: u64;
+}
+drm_syncobj_timeline_wait :: struct {
+ handles: u64 #align 8;
+// wait on specific timeline point for every handles
+ points: u64;
+// absolute timeout
+ timeout_nsec: s64;
+ count_handles: u32;
+ flags: u32;
+ first_signaled: u32; // only valid when not waiting all
+ pad: u32;
+// `deadline_nsec` - fence deadline hint
+//
+// Deadline hint, in absolute `CLOCK_MONOTONIC`, to set on backing fence(s) if the
+// [DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE] flag is set.
+ deadline_nsec: u64;
+}
+// struct `drm_syncobj_eventfd`
+//
+// - handle: syncobj handle.
+// - flags: Zero to wait for the point to be signalled, or &[DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE]
+//   to wait for a fence to be available for the point.
+// - point: syncobj timeline point (set to zero for binary syncobjs).
+// - fd: Existing eventfd to sent events to.
+// - pad: Must be zero.
+//
+// Register an eventfd to be signalled by a syncobj. The eventfd counter will be incremented by one.
+drm_syncobj_eventfd :: struct {
+ handle: u32 #align 8;
+ flags: u32;
+ point: u64;
+ fd: s32;
+ pad: u32;
+}
+drm_syncobj_array :: struct {
+ handles: u64 #align 8;
+ count_handles: u32;
+ pad: u32;
+}
+drm_syncobj_timeline_array :: struct {
+ handles: u64 #align 8;
+ points: u64;
+ count_handles: u32;
+ flags: u32;
+}
+// Query current scanout sequence number
+drm_crtc_get_sequence :: struct {
+ crtc_id: u32 #align 8; // requested `crtc_id`
+ active: u32; // return: crtc output is active
+ sequence: u64; // return: most recent vblank sequence
+ sequence_ns: s64; // return: most recent time of first pixel out
+}
+drm_crtc_queue_sequence :: struct {
+ crtc_id: u32 #align 8;
+ flags: u32;
+ sequence: u64; // on input, target sequence. on output, actual sequence
+ user_data: u64; // user data passed to event
+}
+drm_set_client_name :: struct {
+ name_len: u64 #align 8;
+ name: u64;
+}
+// struct `drm_mode_modeinfo` - Display mode information.
+//
+// - clock: pixel clock in kHz
+// - hdisplay: horizontal display size
+// - hsync_start: horizontal sync start
+// - hsync_end: horizontal sync end
+// - htotal: horizontal total size
+// - hskew: horizontal skew
+// - vdisplay: vertical display size
+// - vsync_start: vertical sync start
+// - vsync_end: vertical sync end
+// - vtotal: vertical total size
+// - vscan: vertical scan
+// - vrefresh: approximate vertical refresh rate in Hz
+// - flags: bitmask of misc. flags, see `DRM_MODE_FLAG_*` defines
+// - name: string describing the mode resolution
+//
+// This is the user-space API display mode information structure. For the kernel version see struct
+// `drm_display_mode`.
+drm_mode_modeinfo :: struct {
+ clock: u32 #align 4;
+ hdisplay: u16;
+ hsync_start: u16;
+ hsync_end: u16;
+ htotal: u16;
+ hskew: u16;
+ vdisplay: u16;
+ vsync_start: u16;
+ vsync_end: u16;
+ vtotal: u16;
+ vscan: u16;
+ vrefresh: u32;
+ flags: u32;
+ type: u32;
+ name: [32] u8;
+}
+drm_mode_card_res :: struct {
+ fb_id_ptr: u64 #align 8;
+ crtc_id_ptr: u64;
+ connector_id_ptr: u64;
+ encoder_id_ptr: u64;
+ count_fbs: u32;
+ count_crtcs: u32;
+ count_connectors: u32;
+ count_encoders: u32;
+ min_width: u32;
+ max_width: u32;
+ min_height: u32;
+ max_height: u32;
+}
+drm_mode_crtc :: struct {
+ set_connectors_ptr: u64 #align 8;
+ count_connectors: u32;
+ crtc_id: u32; // Id
+ fb_id: u32; // Id of framebuffer
+ x: u32; // x Position on the framebuffer
+ y: u32; // y Position on the framebuffer
+ gamma_size: u32;
+ mode_valid: u32;
+ mode: drm_mode_modeinfo;
+}
+// Planes blend with or override other bits on the CRTC
+drm_mode_set_plane :: struct {
+ plane_id: u32 #align 4;
+ crtc_id: u32;
+ fb_id: u32; // fb object contains surface format type
+ flags: u32; // see above flags
+// Signed dest location allows it to be partially off screen
+ crtc_x: s32;
+ crtc_y: s32;
+ crtc_w: u32;
+ crtc_h: u32;
+// Source values are 16.16 fixed point
+ src_x: u32;
+ src_y: u32;
+ src_h: u32;
+ src_w: u32;
+}
+// struct `drm_mode_get_plane` - Get plane metadata.
+//
+// Userspace can perform a GETPLANE ioctl to retrieve information about a plane.
+//
+// To retrieve the number of formats supported, set `count_format_types` to zero and call the ioctl.
+// `count_format_types` will be updated with the value.
+//
+// To retrieve these formats, allocate an array with the memory needed to store `count_format_types`
+// formats. Point `format_type_ptr` to this array and call the ioctl again (with
+// `count_format_types` still set to the value returned in the first ioctl call).
+drm_mode_get_plane :: struct {
+// - plane_id: Object ID of the plane whose information should be retrieved. Set by caller.
+ plane_id: u32 #align 8;
+// - crtc_id: Object ID of the current CRTC.
+ crtc_id: u32;
+// - fb_id: Object ID of the current fb.
+ fb_id: u32;
+// - possible_crtcs: Bitmask of CRTC's compatible with the plane. CRTC's are created and they
+//   receive an index, which corresponds to their position in the bitmask. Bit N corresponds to
+//   :ref:`CRTC index<crtc_index>` N.
+ possible_crtcs: u32;
+// - gamma_size: Never used.
+ gamma_size: u32;
+// - count_format_types: Number of formats.
+ count_format_types: u32;
+// - format_type_ptr: Pointer to ```__u32``` array of formats that are supported by the plane.
+//   These formats do not require modifiers.
+ format_type_ptr: u64;
+}
+drm_mode_get_plane_res :: struct {
+ plane_id_ptr: u64 #align 8;
+ count_planes: u32;
+}
+drm_mode_get_encoder :: struct {
+ encoder_id: u32 #align 4;
+ encoder_type: u32;
+ crtc_id: u32; // Id of crtc
+ possible_crtcs: u32;
+ possible_clones: u32;
+}
+// This is for connectors with multiple signal types. Try to match `DRM_MODE_CONNECTOR_X` as closely
+// as possible.
+drm_mode_subconnector :: enum u32 {
+ Automatic :: cast(u32) (0); // DVI-I, TV
+ DRM_MODE_SUBCONNECTOR_Automatic :: Automatic;
+ Unknown :: cast(u32) (0); // DVI-I, TV, DP
+ DRM_MODE_SUBCONNECTOR_Unknown :: Unknown;
+ VGA :: cast(u32) (1); // DP
+ DRM_MODE_SUBCONNECTOR_VGA :: VGA;
+ DVID :: cast(u32) (3); // DVI-I DP
+ DRM_MODE_SUBCONNECTOR_DVID :: DVID;
+ DVIA :: cast(u32) (4); // DVI-I
+ DRM_MODE_SUBCONNECTOR_DVIA :: DVIA;
+ Composite :: cast(u32) (5); // TV
+ DRM_MODE_SUBCONNECTOR_Composite :: Composite;
+ SVIDEO :: cast(u32) (6); // TV
+ DRM_MODE_SUBCONNECTOR_SVIDEO :: SVIDEO;
+ Component :: cast(u32) (8); // TV
+ DRM_MODE_SUBCONNECTOR_Component :: Component;
+ SCART :: cast(u32) (9); // TV
+ DRM_MODE_SUBCONNECTOR_SCART :: SCART;
+ DisplayPort :: cast(u32) (10); // DP
+ DRM_MODE_SUBCONNECTOR_DisplayPort :: DisplayPort;
+ HDMIA :: cast(u32) (11); // DP
+ DRM_MODE_SUBCONNECTOR_HDMIA :: HDMIA;
+ Native :: cast(u32) (15); // DP
+ DRM_MODE_SUBCONNECTOR_Native :: Native;
+ Wireless :: cast(u32) (18); // DP
+ DRM_MODE_SUBCONNECTOR_Wireless :: Wireless;
+}
+// struct `drm_mode_get_connector` - Get connector metadata.
+//
+// User-space can perform a GETCONNECTOR ioctl to retrieve information about a connector. User-space
+// is expected to retrieve encoders, modes and properties by performing this ioctl at least twice:
+// the first time to retrieve the number of elements, the second time to retrieve the elements
+// themselves.
+//
+// To retrieve the number of elements, set `count_props` and `count_encoders` to zero, set
+// `count_modes` to 1, and set `modes_ptr` to a temporary struct [drm_mode_modeinfo] element.
+//
+// To retrieve the elements, allocate arrays for `encoders_ptr`, `modes_ptr`, `props_ptr` and
+// `prop_values_ptr`, then set `count_modes`, `count_props` and `count_encoders` to their capacity.
+//
+// Performing the ioctl only twice may be racy: the number of elements may have changed with a
+// hotplug event in-between the two ioctls. User-space is expected to retry the last ioctl until the
+// number of elements stabilizes. The kernel won't fill any array which doesn't have the expected
+// length.
+//
+// **Force-probing a connector**
+//
+// If the `count_modes` field is set to zero and the DRM client is the current DRM master, the
+// kernel will perform a forced probe on the connector to refresh the connector status, modes and
+// EDID. A forced-probe can be slow, might cause flickering and the ioctl will block.
+//
+// User-space needs to force-probe connectors to ensure their metadata is up-to-date at startup and
+// after receiving a hot-plug event. User-space may perform a forced-probe when the user explicitly
+// requests it. User-space shouldn't perform a forced-probe in other situations.
+drm_mode_get_connector :: struct {
+// - encoders_ptr: Pointer to ```__u32``` array of object IDs.
+ encoders_ptr: u64 #align 8;
+// - modes_ptr: Pointer to struct [drm_mode_modeinfo] array.
+ modes_ptr: u64;
+// - props_ptr: Pointer to ```__u32``` array of property IDs.
+ props_ptr: u64;
+// - prop_values_ptr: Pointer to ```__u64``` array of property values.
+ prop_values_ptr: u64;
+// - count_modes: Number of modes.
+ count_modes: u32;
+// - count_props: Number of properties.
+ count_props: u32;
+// - count_encoders: Number of encoders.
+ count_encoders: u32;
+// - encoder_id: Object ID of the current encoder.
+ encoder_id: u32;
+// - connector_id: Object ID of the connector.
+ connector_id: u32;
+// - connector_type: Type of the connector.
+//
+// See `DRM_MODE_CONNECTOR_*` defines.
+ connector_type: u32;
+// - connector_type_id: Type-specific connector number.
+//
+// This is not an object ID. This is a per-type connector number. Each (type, `type_id`)
+// combination is unique across all connectors of a DRM device.
+//
+// The (type, `type_id`) combination is not a stable identifier: the `type_id` can change depending
+// on the driver probe order.
+ connector_type_id: u32;
+// - connection: Status of the connector.
+//
+// See enum `drm_connector_status`.
+ connection: u32;
+// - mm_width: Width of the connected sink in millimeters.
+ mm_width: u32;
+// - mm_height: Height of the connected sink in millimeters.
+ mm_height: u32;
+// - subpixel: Subpixel order of the connected sink.
+//
+// See enum `subpixel_order`.
+ subpixel: u32;
+// - pad: Padding, must be zero.
+ pad: u32;
+}
+// struct `drm_mode_property_enum` - Description for an enum/bitfield entry.
+//
+// - value: numeric value for this enum entry.
+// - name: symbolic name for this enum entry.
+//
+// See struct `drm_property_enum` for details.
+drm_mode_property_enum :: struct {
+ value: u64 #align 8;
+ name: [32] u8;
+}
+// struct `drm_mode_get_property` - Get property metadata.
+//
+// User-space can perform a GETPROPERTY ioctl to retrieve information about a property. The same
+// property may be attached to multiple objects, see "Modeset Base Object Abstraction".
+//
+// The meaning of the `values_ptr` field changes depending on the property type. See
+// &drm_property.flags for more details.
+//
+// The `enum_blob_ptr` and `count_enum_blobs` fields are only meaningful when the property has the
+// type &[DRM_MODE_PROP_ENUM] or &[DRM_MODE_PROP_BITMASK]. For backwards compatibility, the kernel
+// will always set `count_enum_blobs` to zero when the property has the type &[DRM_MODE_PROP_BLOB].
+// User-space must ignore these two fields if the property has a different type.
+//
+// User-space is expected to retrieve values and enums by performing this ioctl at least twice: the
+// first time to retrieve the number of elements, the second time to retrieve the elements
+// themselves.
+//
+// To retrieve the number of elements, set `count_values` and `count_enum_blobs` to zero, then call
+// the ioctl. `count_values` will be updated with the number of elements. If the property has the
+// type &[DRM_MODE_PROP_ENUM] or &[DRM_MODE_PROP_BITMASK], `count_enum_blobs` will be updated as
+// well.
+//
+// To retrieve the elements themselves, allocate an array for `values_ptr` and set `count_values` to
+// its capacity. If the property has the type &[DRM_MODE_PROP_ENUM] or &[DRM_MODE_PROP_BITMASK],
+// allocate an array for `enum_blob_ptr` and set `count_enum_blobs` to its capacity. Calling the
+// ioctl again will fill the arrays.
+drm_mode_get_property :: struct {
+// - values_ptr: Pointer to a ```__u64``` array.
+ values_ptr: u64 #align 8;
+// - enum_blob_ptr: Pointer to a struct [drm_mode_property_enum] array.
+ enum_blob_ptr: u64;
+// - prop_id: Object ID of the property which should be retrieved. Set by the caller.
+ prop_id: u32;
+// - flags: ```DRM_MODE_PROP_*``` bitfield. See &drm_property.flags for a definition of the flags.
+ flags: u32;
+// - name: Symbolic property name. User-space should use this field to recognize properties.
+ name: [32] u8;
+// - count_values: Number of elements in `values_ptr`.
+ count_values: u32;
+// - count_enum_blobs: Number of elements in `enum_blob_ptr`.
+ count_enum_blobs: u32;
+}
+drm_mode_connector_set_property :: struct {
+ value: u64 #align 8;
+ prop_id: u32;
+ connector_id: u32;
+}
+drm_mode_obj_get_properties :: struct {
+ props_ptr: u64 #align 8;
+ prop_values_ptr: u64;
+ count_props: u32;
+ obj_id: u32;
+ obj_type: u32;
+}
+drm_mode_obj_set_property :: struct {
+ value: u64 #align 8;
+ prop_id: u32;
+ obj_id: u32;
+ obj_type: u32;
+}
+drm_mode_get_blob :: struct {
+ blob_id: u32 #align 8;
+ length: u32;
+ data: u64;
+}
+drm_mode_fb_cmd :: struct {
+ fb_id: u32 #align 4;
+ width: u32;
+ height: u32;
+ pitch: u32;
+ bpp: u32;
+ depth: u32;
+// driver specific handle
+ handle: u32;
+}
+// struct `drm_mode_fb_cmd2` - Frame-buffer metadata.
+//
+// This struct holds frame-buffer metadata. There are two ways to use it:
+//
+// - User-space can fill this struct and perform a &`DRM_IOCTL_MODE_ADDFB2` ioctl to register a new
+//   frame-buffer. The new frame-buffer object ID will be set by the kernel in `fb_id`.
+// - User-space can set `fb_id` and perform a &`DRM_IOCTL_MODE_GETFB2` ioctl to fetch metadata about
+//   an existing frame-buffer.
+//
+// In case of planar formats, this struct allows up to 4 buffer objects with offsets and pitches per
+// plane. The pitch and offset order are dictated by the format FourCC as defined by
+// ``drm_fourcc.h``, e.g. NV12 is described as:
+//
+// - YUV 4: 2:0 image with a plane of 8-bit Y samples followed by an interleaved U/V plane
+//   containing 8-bit 2x2 subsampled colour difference samples.
+//
+// So it would consist of a Y plane at ``offsets[0]`` and a UV plane at ``offsets[1]``.
+//
+// To accommodate tiled, compressed, etc formats, a modifier can be specified. For more information
+// see the "Format Modifiers" section. Note that even though it looks like we have a modifier
+// per-plane, we in fact do not. The modifier for each plane must be identical. Thus all
+// combinations of different data layouts for multi-plane formats must be enumerated as separate
+// modifiers.
+//
+// All of the entries in @handles, @pitches, @offsets and @modifier must be zero when unused.
+// Warning, for @offsets and @modifier zero can't be used to figure out whether the entry is used or
+// not since it's a valid value (a zero offset is common, and a zero modifier is
+// &`DRM_FORMAT_MOD_LINEAR`).
+drm_mode_fb_cmd2 :: struct {
+// - fb_id: Object ID of the frame-buffer.
+ fb_id: u32 #align 8;
+// - width: Width of the frame-buffer.
+ width: u32;
+// - height: Height of the frame-buffer.
+ height: u32;
+// - pixel_format: FourCC format code, see ```DRM_FORMAT_*``` constants in ``drm_fourcc.h``.
+ pixel_format: u32;
+// - flags: Frame-buffer flags (see &[DRM_MODE_FB_INTERLACED] and &[DRM_MODE_FB_MODIFIERS]).
+ flags: u32;
+// - handles: GEM buffer handle, one per plane. Set to 0 if the plane is unused. The same handle
+//   can be used for multiple planes.
+ handles: [4] u32;
+// - pitches: Pitch (aka. stride) in bytes, one per plane.
+ pitches: [4] u32;
+// - offsets: Offset into the buffer in bytes, one per plane.
+ offsets: [4] u32;
+// - modifier: Format modifier, one per plane. See ```DRM_FORMAT_MOD_*``` constants in
+//   ``drm_fourcc.h``. All planes must use the same modifier. Ignored unless
+//   &[DRM_MODE_FB_MODIFIERS] is set in @flags.
+ modifier: [4] u64;
+}
+// Mark a region of a framebuffer as dirty.
+//
+// Some hardware does not automatically update display contents as a hardware or software draw to a
+// framebuffer. This ioctl allows userspace to tell the kernel and the hardware what regions of the
+// framebuffer have changed.
+//
+// The kernel or hardware is free to update more then just the region specified by the clip rects.
+// The kernel or hardware may also delay and/or coalesce several calls to dirty into a single
+// update.
+//
+// Userspace may annotate the updates, the annotates are a promise made by the caller that the
+// change is either a copy of pixels or a fill of a single color in the region specified.
+//
+// If the [DRM_MODE_FB_DIRTY_ANNOTATE_COPY] flag is given then the number of updated regions are
+// half of `num_clips` given, where the clip rects are paired in src and dst. The width and height
+// of each one of the pairs must match.
+//
+// If the [DRM_MODE_FB_DIRTY_ANNOTATE_FILL] flag is given the caller promises that the region
+// specified of the clip rects is filled completely with a single color as given in the color
+// argument.
+drm_mode_fb_dirty_cmd :: struct {
+ fb_id: u32 #align 8;
+ flags: u32;
+ color: u32;
+ num_clips: u32;
+ clips_ptr: u64;
+}
+drm_mode_mode_cmd :: struct {
+ connector_id: u32 #align 4;
+ mode: drm_mode_modeinfo;
+}
+// depending on the value in flags different members are used.
+//
+// `CURSOR_BO` uses `crtc_id` width height handle - if 0 turns the cursor off
+//
+// `CURSOR_MOVE` uses `crtc_id` x y
+drm_mode_cursor :: struct {
+ flags: u32 #align 4;
+ crtc_id: u32;
+ x: s32;
+ y: s32;
+ width: u32;
+ height: u32;
+// driver specific handle
+ handle: u32;
+}
+drm_mode_cursor2 :: struct {
+ flags: u32 #align 4;
+ crtc_id: u32;
+ x: s32;
+ y: s32;
+ width: u32;
+ height: u32;
+// driver specific handle
+ handle: u32;
+ hot_x: s32;
+ hot_y: s32;
+}
+drm_mode_crtc_lut :: struct {
+ crtc_id: u32 #align 8;
+ gamma_size: u32;
+// pointers to arrays
+ red: u64;
+ green: u64;
+ blue: u64;
+}
+drm_color_ctm :: struct {
+// Conversion matrix in S31.32 sign-magnitude (not two's complement!) format.
+//
+// out matrix in
+//
+// |R|   |0 1 2|   |R|
+// |G| = |3 4 5| x |G|
+// |B|   |6 7 8|   |B|
+ matrix: [9] u64 #align 8;
+}
+drm_color_ctm_3x4 :: struct {
+// Conversion matrix with 3x4 dimensions in S31.32 sign-magnitude (not two's complement!) format.
+//
+// out matrix in
+//
+// |R|   |0  1  2  3 |   | R |
+// |G| = |4  5  6  7 | x | G |
+// |B|   |8  9  10 11|   | B |
+// |1.0|
+ matrix: [12] u64 #align 8;
+}
+drm_color_lut :: struct {
+// Values are mapped linearly to 0.0 - 1.0 range, with 0x0 == 0.0 and 0xffff == 1.0.
+ red: u16 #align 2;
+ green: u16;
+ blue: u16;
+ reserved: u16;
+}
+// struct `drm_color_lut32`
+//
+// 32-bit per channel color LUT entry, similar to [drm_color_lut].
+drm_color_lut32 :: struct {
+ red: u32 #align 4;
+ green: u32;
+ blue: u32;
+ reserved: u32;
+}
+// enum `drm_colorop_type` - Type of color operation
+//
+// `drm_colorops` can be of many different types. Each type behaves differently and defines a
+// different set of properties. This enum defines all types and gives a high-level description.
+drm_colorop_type :: enum u32 {
+// - DRM_COLOROP_1D_CURVE:
+//
+// enum string "1D Curve"
+//
+// A 1D curve that is being applied to all color channels. The curve is specified via the
+// `CURVE_1D_TYPE` colorop property.
+ _1D_CURVE :: cast(u32) (0);
+ DRM_COLOROP_1D_CURVE :: _1D_CURVE;
+
+// - DRM_COLOROP_1D_LUT:
+//
+// enum string "1D LUT"
+//
+// A simple 1D LUT of uniformly spaced &[drm_color_lut32] entries, packed into a blob via the DATA
+// property. The driver's expected LUT size is advertised via the SIZE property.
+//
+// The DATA blob is an array of struct [drm_color_lut32] with size of "size".
+ _1D_LUT :: cast(u32) (1);
+ DRM_COLOROP_1D_LUT :: _1D_LUT;
+
+// - DRM_COLOROP_CTM_3X4:
+//
+// enum string "3x4 Matrix"
+//
+// A 3x4 matrix. Its values are specified via the &[drm_color_ctm_3x4] struct provided via the DATA
+// property.
+//
+// The DATA blob is a float[12]: out matrix in
+//
+// | R |   | 0  1  2  3  |   | R |
+// | G | = | 4  5  6  7  | x | G |
+// | B |   | 8  9  10 12 |   | B |
+ CTM_3X4 :: cast(u32) (2);
+ DRM_COLOROP_CTM_3X4 :: CTM_3X4;
+
+// - DRM_COLOROP_MULTIPLIER:
+//
+// enum string "Multiplier"
+//
+// A simple multiplier, applied to all color values. The multiplier is specified as a S31.32 via
+// the MULTIPLIER property.
+ MULTIPLIER :: cast(u32) (3);
+ DRM_COLOROP_MULTIPLIER :: MULTIPLIER;
+
+// - DRM_COLOROP_3D_LUT:
+//
+// enum string "3D LUT"
+//
+// A 3D LUT of &[drm_color_lut32] entries, packed into a blob via the DATA property. The driver's
+// expected LUT size is advertised via the SIZE property, i.e., a 3D LUT with 17x17x17 entries will
+// have SIZE set to 17.
+//
+// The DATA blob is a 3D array of struct [drm_color_lut32] with dimension length of "size". The LUT
+// elements are traversed like so:
+//
+// for B in range 0..n for G in range 0..n for R in range 0..n index = R + n * (G + n * B) color =
+// lut3d[index]
+ _3D_LUT :: cast(u32) (4);
+ DRM_COLOROP_3D_LUT :: _3D_LUT;
+}
+// enum `drm_colorop_lut3d_interpolation_type` - type of 3DLUT interpolation
+drm_colorop_lut3d_interpolation_type :: enum u32 {
+// - DRM_COLOROP_LUT3D_INTERPOLATION_TETRAHEDRAL:
+//
+// Tetrahedral 3DLUT interpolation
+ DRM_COLOROP_LUT3D_INTERPOLATION_TETRAHEDRAL :: cast(u32) (0);
+}
+// enum `drm_colorop_lut1d_interpolation_type` - type of interpolation for 1D LUTs
+drm_colorop_lut1d_interpolation_type :: enum u32 {
+// - DRM_COLOROP_LUT1D_INTERPOLATION_LINEAR:
+//
+// Linear interpolation. Values between points of the LUT will be linearly interpolated.
+ DRM_COLOROP_LUT1D_INTERPOLATION_LINEAR :: cast(u32) (0);
+}
+// struct `drm_plane_size_hint` - Plane size hints
+//
+// - width: The width of the plane in pixel
+// - height: The height of the plane in pixel
+//
+// The plane `SIZE_HINTS` property blob contains an array of struct `drm_plane_size_hint`.
+drm_plane_size_hint :: struct {
+ width: u16 #align 2;
+ height: u16;
+}
+// struct `hdr_metadata_infoframe` - HDR Metadata Infoframe Data.
+//
+// HDR Metadata Infoframe as per CTA 861.G spec. This is expected to match exactly with the spec.
+//
+// Userspace is expected to pass the metadata information as per the format described in this
+// structure.
+hdr_metadata_infoframe :: struct {
+// - eotf: Electro-Optical Transfer Function (EOTF) used in the stream.
+ eotf: u8 #align 2;
+// - metadata_type: `Static_Metadata_Descriptor_ID`.
+ metadata_type: u8;
+ display_primaries: [3] struct {
+  x: u16 #align 2;
+  y: u16;
+ };
+ white_point: struct {
+  x: u16 #align 2;
+  y: u16;
+ };
+// - max_display_mastering_luminance: Max Mastering Display Luminance. This value is coded as an
+//   unsigned 16-bit value in units of 1 cd/m2, where 0x0001 represents 1 cd/m2 and 0xFFFF
+//   represents 65535 cd/m2.
+ max_display_mastering_luminance: u16;
+// - min_display_mastering_luminance: Min Mastering Display Luminance. This value is coded as an
+//   unsigned 16-bit value in units of 0.0001 cd/m2, where 0x0001 represents 0.0001 cd/m2 and
+//   0xFFFF represents 6.5535 cd/m2.
+ min_display_mastering_luminance: u16;
+// - max_cll: Max Content Light Level. This value is coded as an unsigned 16-bit value in units of
+//   1 cd/m2, where 0x0001 represents 1 cd/m2 and 0xFFFF represents 65535 cd/m2.
+ max_cll: u16;
+// - max_fall: Max Frame Average Light Level. This value is coded as an unsigned 16-bit value in
+//   units of 1 cd/m2, where 0x0001 represents 1 cd/m2 and 0xFFFF represents 65535 cd/m2.
+ max_fall: u16;
+}
+// struct `hdr_output_metadata` - HDR output metadata
+//
+// Metadata Information to be passed from userspace
+hdr_output_metadata :: struct {
+// - metadata_type: `Static_Metadata_Descriptor_ID`.
+ metadata_type: u32 #align 4;
+ using anonymous_0: union {
+  hdmi_metadata_type1: hdr_metadata_infoframe #align 2;
+ };
+}
+// Request a page flip on the specified crtc.
+//
+// This ioctl will ask KMS to schedule a page flip for the specified crtc. Once any pending
+// rendering targeting the specified fb (as of ioctl time) has completed, the crtc will be
+// reprogrammed to display that fb after the next vertical refresh. The ioctl returns immediately,
+// but subsequent rendering to the current fb will block in the execbuffer ioctl until the page flip
+// happens. If a page flip is already pending as the ioctl is called, EBUSY will be returned.
+//
+// Flag [DRM_MODE_PAGE_FLIP_EVENT] requests that drm sends back a vblank event (see drm.h: struct
+// [drm_event_vblank]) when the page flip is done. The `user_data` field passed in with this ioctl
+// will be returned as the `user_data` field in the vblank event struct.
+//
+// Flag [DRM_MODE_PAGE_FLIP_ASYNC] requests that the flip happen 'as soon as possible', meaning that
+// it not delay waiting for vblank. This may cause tearing on the screen.
+//
+// The reserved field must be zero.
+drm_mode_crtc_page_flip :: struct {
+ crtc_id: u32 #align 8;
+ fb_id: u32;
+ flags: u32;
+ reserved: u32;
+ user_data: u64;
+}
+// Request a page flip on the specified crtc.
+//
+// Same as struct [drm_mode_crtc_page_flip], but supports new flags and re-purposes the reserved
+// field:
+//
+// The sequence field must be zero unless either of the DRM_MODE_PAGE_FLIP_TARGET_ABSOLUTE/RELATIVE
+// flags is specified. When the ABSOLUTE flag is specified, the sequence field denotes the absolute
+// vblank sequence when the flip should take effect. When the RELATIVE flag is specified, the
+// sequence field denotes the relative (to the current one when the ioctl is called) vblank sequence
+// when the flip should take effect. NOTE: `DRM_IOCTL_WAIT_VBLANK` must still be used to make sure
+// the vblank sequence before the target one has passed before calling this ioctl. The purpose of
+// the DRM_MODE_PAGE_FLIP_TARGET_ABSOLUTE/RELATIVE flags is merely to clarify the target for when
+// code dealing with a page flip runs during a vertical blank period.
+drm_mode_crtc_page_flip_target :: struct {
+ crtc_id: u32 #align 8;
+ fb_id: u32;
+ flags: u32;
+ sequence: u32;
+ user_data: u64;
+}
+// struct `drm_mode_create_dumb` - Create a KMS dumb buffer for scanout.
+//
+// - height: buffer height in pixels
+// - width: buffer width in pixels
+// - bpp: color mode
+// - flags: must be zero
+// - handle: buffer object handle
+// - pitch: number of bytes between two consecutive lines
+// - size: size of the whole buffer in bytes
+//
+// User-space fills @height, @width, @bpp and @flags. If the IOCTL succeeds, the kernel fills
+// @handle, @pitch and @size.
+//
+// The value of @bpp is a color-mode number describing a specific format or a variant thereof. The
+// value often corresponds to the number of bits per pixel for most modes, although there are
+// exceptions. Each color mode maps to a DRM format plus a number of modes with similar pixel
+// layout. Framebuffer layout is always linear.
+//
+// Support for all modes and formats is optional. Even if dumb-buffer creation with a certain color
+// mode succeeds, it is not guaranteed that the DRM driver supports any of the related formats. Most
+// drivers support a color mode of 32 with a format of `DRM_FORMAT_XRGB8888` on their primary plane.
+//
+// | Color mode | Framebuffer format     | Compatible formats     |
+// |     32     |  * `DRM_FORMAT_XRGB8888` |  * `DRM_FORMAT_BGRX8888` |
+// |            |                        |  * `DRM_FORMAT_RGBX8888` |
+// |            |                        |  * `DRM_FORMAT_XBGR8888` |
+// |     24     |  * `DRM_FORMAT_RGB888`   |  * `DRM_FORMAT_BGR888`   |
+// |     16     |  * `DRM_FORMAT_RGB565`   |  * `DRM_FORMAT_BGR565`   |
+// |     15     |  * `DRM_FORMAT_XRGB1555` |  * `DRM_FORMAT_BGRX1555` |
+// |            |                        |  * `DRM_FORMAT_RGBX1555` |
+// |            |                        |  * `DRM_FORMAT_XBGR1555` |
+// |      8     |  * `DRM_FORMAT_C8`       |  * `DRM_FORMAT_D8`       |
+// |            |                        |  * `DRM_FORMAT_R8`       |
+// |      4     |  * `DRM_FORMAT_C4`       |  * `DRM_FORMAT_D4`       |
+// |            |                        |  * `DRM_FORMAT_R4`       |
+// |      2     |  * `DRM_FORMAT_C2`       |  * `DRM_FORMAT_D2`       |
+// |            |                        |  * `DRM_FORMAT_R2`       |
+// |      1     |  * `DRM_FORMAT_C1`       |  * `DRM_FORMAT_D1`       |
+// |            |                        |  * `DRM_FORMAT_R1`       |
+//
+// Color modes of 10, 12, 15, 30 and 64 are only supported for use by legacy user space. Please
+// don't use them in new code. Other modes are not support.
+//
+// Do not attempt to allocate anything but linear framebuffer memory with single-plane RGB data.
+// Allocation of other framebuffer layouts requires dedicated ioctls in the respective DRM driver.
+drm_mode_create_dumb :: struct {
+ height: u32 #align 8;
+ width: u32;
+ bpp: u32;
+ flags: u32;
+ handle: u32;
+ pitch: u32;
+ size: u64;
+}
+// set up for mmap of a dumb scanout buffer
+drm_mode_map_dumb :: struct {
+// Handle for the object being mapped.
+ handle: u32 #align 8;
+ pad: u32;
+// Fake offset to use for subsequent mmap call
+//
+// This is a fixed-size type for 32/64 compatibility.
+ offset: u64;
+}
+drm_mode_destroy_dumb :: struct {
+ handle: u32 #align 4;
+}
+drm_mode_atomic :: struct {
+ flags: u32 #align 8;
+ count_objs: u32;
+ objs_ptr: u64;
+ count_props_ptr: u64;
+ props_ptr: u64;
+ prop_values_ptr: u64;
+ reserved: u64;
+ user_data: u64;
+}
+drm_format_modifier_blob :: struct {
+// Version of this blob format
+ version: u32 #align 4;
+// Flags
+ flags: u32;
+// Number of fourcc formats supported
+ count_formats: u32;
+// Where in this blob the formats exist (in bytes)
+ formats_offset: u32;
+// Number of `drm_format_modifiers`
+ count_modifiers: u32;
+// Where in this blob the modifiers exist (in bytes)
+ modifiers_offset: u32;
+}
+drm_format_modifier :: struct {
+// Bitmask of formats in `get_plane` format list this info applies to. The offset allows a sliding
+// window of which 64 formats (bits).
+//
+// Some examples: In today's world with < 65 formats, and formats 0, and 2 are supported
+// 0x0000000000000005 ^-offset = 0, formats = 5
+//
+// If the number formats grew to 128, and formats 98-102 are supported with the modifier:
+//
+// 0x0000007c00000000 0000000000000000 ^ |`__offset` = 64, formats = 0x7c00000000
+ formats: u64 #align 8;
+ offset: u32;
+ pad: u32;
+// The modifier that applies to the >`get_plane` format list bitmask.
+ modifier: u64;
+}
+// struct `drm_mode_create_blob` - Create New blob property
+//
+// Create a new 'blob' data property, copying length bytes from data pointer, and returning new blob
+// ID.
+drm_mode_create_blob :: struct {
+// - data: Pointer to data to copy.
+ data: u64 #align 8;
+// - length: Length of data to copy.
+ length: u32;
+// - blob_id: Return: new property ID.
+ blob_id: u32;
+}
+// struct `drm_mode_destroy_blob` - Destroy user blob
+//
+// - blob_id: `blob_id` to destroy
+//
+// Destroy a user-created blob property.
+//
+// User-space can release blobs as soon as they do not need to refer to them by their blob object
+// ID. For instance, if you are using a `MODE_ID` blob in an atomic commit and you will not make
+// another commit re-using the same ID, you can destroy the blob as soon as the commit has been
+// issued, without waiting for it to complete.
+drm_mode_destroy_blob :: struct {
+ blob_id: u32 #align 4;
+}
+// struct `drm_mode_create_lease` - Create lease
+//
+// Lease mode resources, creating another `drm_master`.
+//
+// The `object_ids` array must reference at least one CRTC, one connector and one plane if
+// &[DRM_CLIENT_CAP_UNIVERSAL_PLANES] is enabled. Alternatively, the lease can be completely empty.
+drm_mode_create_lease :: struct {
+// - object_ids: Pointer to array of object ids (`__u32`)
+ object_ids: u64 #align 8;
+// - object_count: Number of object ids
+ object_count: u32;
+// - flags: flags for new FD (`O_CLOEXEC`, etc)
+ flags: u32;
+// - lessee_id: Return: unique identifier for lessee.
+ lessee_id: u32;
+// - fd: Return: file descriptor to new `drm_master` file
+ fd: u32;
+}
+// struct `drm_mode_list_lessees` - List lessees
+//
+// List lesses from a `drm_master`.
+drm_mode_list_lessees :: struct {
+// - count_lessees: Number of lessees.
+//
+// On input, provides length of the array. On output, provides total number. No more than the input
+// number will be written back, so two calls can be used to get the size and then the data.
+ count_lessees: u32 #align 8;
+// - pad: Padding.
+ pad: u32;
+// - lessees_ptr: Pointer to lessees.
+//
+// Pointer to `__u64` array of lessee ids
+ lessees_ptr: u64;
+}
+// struct `drm_mode_get_lease` - Get Lease
+//
+// Get leased objects.
+drm_mode_get_lease :: struct {
+// - count_objects: Number of leased objects.
+//
+// On input, provides length of the array. On output, provides total number. No more than the input
+// number will be written back, so two calls can be used to get the size and then the data.
+ count_objects: u32 #align 8;
+// - pad: Padding.
+ pad: u32;
+// - objects_ptr: Pointer to objects.
+//
+// Pointer to `__u32` array of object ids.
+ objects_ptr: u64;
+}
+// struct `drm_mode_revoke_lease` - Revoke lease
+drm_mode_revoke_lease :: struct {
+// - lessee_id: Unique ID of lessee
+ lessee_id: u32 #align 4;
+}
+// struct `drm_mode_rect` - Two dimensional rectangle.
+//
+// - x1: Horizontal starting coordinate (inclusive).
+// - y1: Vertical starting coordinate (inclusive).
+// - x2: Horizontal ending coordinate (exclusive).
+// - y2: Vertical ending coordinate (exclusive).
+//
+// With drm subsystem using struct `drm_rect` to manage rectangular area this export it to
+// user-space.
+//
+// Currently used by [drm_mode_atomic] blob property `FB_DAMAGE_CLIPS`.
+drm_mode_rect :: struct {
+ x1: s32 #align 4;
+ y1: s32;
+ x2: s32;
+ y2: s32;
+}
+// struct `drm_mode_closefb`
+//
+// - fb_id: Framebuffer ID.
+// - pad: Must be zero.
+drm_mode_closefb :: struct {
+ fb_id: u32 #align 4;
+ pad: u32;
+}
+// struct `drm_event` - Header for DRM events
+//
+// - length: total number of payload bytes (including header).
+//
+// This struct is a header for events written back to user-space on the DRM FD. A read on the DRM FD
+// will always only return complete events: e.g. if the read buffer is 100 bytes large and there are
+// two 64 byte events pending, only one will be returned.
+//
+// Event types 0 - 0x7fffffff are generic DRM events, 0x80000000 and up are chipset specific.
+// Generic DRM events include &[DRM_EVENT_VBLANK], &[DRM_EVENT_FLIP_COMPLETE] and
+// &[DRM_EVENT_CRTC_SEQUENCE].
+drm_event :: struct {
+ type: u32 #align 4;
+ length: u32;
+}
+drm_event_vblank :: struct {
+ base: drm_event #align 8;
+ user_data: u64;
+ tv_sec: u32;
+ tv_usec: u32;
+ sequence: u32;
+ crtc_id: u32; // 0 on older kernels that do not support this
+}
+// Event delivered at sequence. Time stamp marks when the first pixel of the refresh cycle leaves
+// the display engine for the display
+drm_event_crtc_sequence :: struct {
+ base: drm_event #align 8;
+ user_data: u64;
+ time_ns: s64;
+ sequence: u64;
+}
+// typedef area
+drm_clip_rect_t :: drm_clip_rect;
+drm_drawable_info_t :: drm_drawable_info;
+drm_tex_region_t :: drm_tex_region;
+drm_hw_lock_t :: drm_hw_lock;
+drm_version_t :: drm_version;
+drm_unique_t :: drm_unique;
+drm_list_t :: drm_list;
+drm_block_t :: drm_block;
+drm_control_t :: drm_control;
+drm_map_type_t :: drm_map_type;
+drm_map_flags_t :: drm_map_flags;
+drm_ctx_priv_map_t :: drm_ctx_priv_map;
+drm_map_t :: drm_map;
+drm_client_t :: drm_client;
+drm_stat_type_t :: drm_stat_type;
+drm_stats_t :: drm_stats;
+drm_lock_flags_t :: drm_lock_flags;
+drm_lock_t :: drm_lock;
+drm_dma_flags_t :: drm_dma_flags;
+drm_buf_desc_t :: drm_buf_desc;
+drm_buf_info_t :: drm_buf_info;
+drm_buf_free_t :: drm_buf_free;
+drm_buf_pub_t :: drm_buf_pub;
+drm_buf_map_t :: drm_buf_map;
+drm_dma_t :: drm_dma;
+drm_wait_vblank_t :: drm_wait_vblank;
+drm_agp_mode_t :: drm_agp_mode;
+drm_ctx_flags_t :: drm_ctx_flags;
+drm_ctx_t :: drm_ctx;
+drm_ctx_res_t :: drm_ctx_res;
+drm_draw_t :: drm_draw;
+drm_update_draw_t :: drm_update_draw;
+drm_auth_t :: drm_auth;
+drm_irq_busid_t :: drm_irq_busid;
+drm_vblank_seq_type_t :: drm_vblank_seq_type;
+drm_agp_buffer_t :: drm_agp_buffer;
+drm_agp_binding_t :: drm_agp_binding;
+drm_agp_info_t :: drm_agp_info;
+drm_scatter_gather_t :: drm_scatter_gather;
+drm_set_version_t :: drm_set_version;
+_drmModeRes :: struct {
+ count_fbs: s32 #align 8;
+ fbs: *u32;
+ count_crtcs: s32;
+ crtcs: *u32;
+ count_connectors: s32;
+ connectors: *u32;
+ count_encoders: s32;
+ encoders: *u32;
+ min_width: u32;
+ max_width: u32;
+ min_height: u32;
+ max_height: u32;
+}
+drmModeRes :: _drmModeRes;
+drmModeResPtr :: *_drmModeRes;
+drmModeModeInfoPtr :: *_drmModeModeInfo;
+_drmModeFB :: struct {
+ fb_id: u32 #align 4;
+ width: u32;
+ height: u32;
+ pitch: u32;
+ bpp: u32;
+ depth: u32;
+// driver specific handle
+ handle: u32;
+}
+drmModeFB :: _drmModeFB;
+drmModeFBPtr :: *_drmModeFB;
+_drmModeFB2 :: struct {
+ fb_id: u32 #align 8;
+ width: u32;
+ height: u32;
+ pixel_format: u32; // fourcc code from drm_fourcc.h
+ modifier: u64; // applies to all buffers
+ flags: u32;
+// per-plane GEM handle; may be duplicate entries for multiple planes
+ handles: [4] u32;
+ pitches: [4] u32; // bytes
+ offsets: [4] u32; // bytes
+}
+drmModeFB2 :: _drmModeFB2;
+drmModeFB2Ptr :: *_drmModeFB2;
+drmModeClip :: drm_clip_rect;
+drmModeClipPtr :: *drm_clip_rect;
+_drmModePropertyBlob :: struct {
+ id: u32 #align 8;
+ length: u32;
+ data: *void;
+}
+drmModePropertyBlobRes :: _drmModePropertyBlob;
+drmModePropertyBlobPtr :: *_drmModePropertyBlob;
+_drmModeProperty :: struct {
+ prop_id: u32 #align 8;
+ flags: u32;
+ name: [32] u8;
+ count_values: s32;
+ values: *u64; // store the blob lengths
+ count_enums: s32;
+ enums: *drm_mode_property_enum;
+ count_blobs: s32;
+ blob_ids: *u32; // store the blob IDs
+}
+drmModePropertyRes :: _drmModeProperty;
+drmModePropertyPtr :: *_drmModeProperty;
+_drmModeCrtc :: struct {
+ crtc_id: u32 #align 4;
+ buffer_id: u32; // FB id to connect to 0 = disconnect
+ x: u32; // Position on the framebuffer
+ y: u32; // Position on the framebuffer
+ width: u32;
+ height: u32;
+ mode_valid: s32;
+ mode: drmModeModeInfo;
+ gamma_size: s32; // Number of gamma stops
+}
+drmModeCrtc :: _drmModeCrtc;
+drmModeCrtcPtr :: *_drmModeCrtc;
+_drmModeEncoder :: struct {
+ encoder_id: u32 #align 4;
+ encoder_type: u32;
+ crtc_id: u32;
+ possible_crtcs: u32;
+ possible_clones: u32;
+}
+drmModeEncoder :: _drmModeEncoder;
+drmModeEncoderPtr :: *_drmModeEncoder;
+// Describes the connector status.
+//
+// `DRM_MODE_CONNECTED` means that the connector has a sink plugged in. `DRM_MODE_DISCONNECTED`
+// means the contrary. `DRM_MODE_UNKNOWNCONNECTION` is used when it could be either.
+//
+// User-space should first try to enable `DRM_MODE_CONNECTED` connectors and ignore other
+// connectors. If there are no `DRM_MODE_CONNECTED` connectors, user-space should then try to probe
+// and enable `DRM_MODE_UNKNOWNCONNECTION` connectors.
+drmModeConnection :: enum u32 {
+ CONNECTED :: cast(u32) (1);
+ DRM_MODE_CONNECTED :: CONNECTED;
+ DISCONNECTED :: cast(u32) (2);
+ DRM_MODE_DISCONNECTED :: DISCONNECTED;
+ UNKNOWNCONNECTION :: cast(u32) (3);
+ DRM_MODE_UNKNOWNCONNECTION :: UNKNOWNCONNECTION;
+}
+drmModeSubPixel :: enum u32 {
+ UNKNOWN :: cast(u32) (1);
+ DRM_MODE_SUBPIXEL_UNKNOWN :: UNKNOWN;
+ HORIZONTAL_RGB :: cast(u32) (2);
+ DRM_MODE_SUBPIXEL_HORIZONTAL_RGB :: HORIZONTAL_RGB;
+ HORIZONTAL_BGR :: cast(u32) (3);
+ DRM_MODE_SUBPIXEL_HORIZONTAL_BGR :: HORIZONTAL_BGR;
+ VERTICAL_RGB :: cast(u32) (4);
+ DRM_MODE_SUBPIXEL_VERTICAL_RGB :: VERTICAL_RGB;
+ VERTICAL_BGR :: cast(u32) (5);
+ DRM_MODE_SUBPIXEL_VERTICAL_BGR :: VERTICAL_BGR;
+ NONE :: cast(u32) (6);
+ DRM_MODE_SUBPIXEL_NONE :: NONE;
+}
+_drmModeConnector :: struct {
+ connector_id: u32 #align 8;
+ encoder_id: u32; // Encoder currently connected to
+ connector_type: u32;
+ connector_type_id: u32;
+ connection: drmModeConnection;
+ mmWidth: u32; // HxW in millimeters
+ mmHeight: u32; // HxW in millimeters
+ subpixel: drmModeSubPixel;
+ count_modes: s32;
+ modes: drmModeModeInfoPtr;
+ count_props: s32;
+ props: *u32; // List of property ids
+ prop_values: *u64; // List of property values
+ count_encoders: s32;
+ encoders: *u32; // List of encoder ids
+}
+drmModeConnector :: _drmModeConnector;
+drmModeConnectorPtr :: *_drmModeConnector;
+_drmModeObjectProperties :: struct {
+ count_props: u32 #align 8;
+ props: *u32;
+ prop_values: *u64;
+}
+drmModeObjectProperties :: _drmModeObjectProperties;
+drmModeObjectPropertiesPtr :: *_drmModeObjectProperties;
+_drmModeFormatModifierIterator :: struct {
+ fmt_idx: u32 #align 8;
+ mod_idx: u32;
+ fmt: u32;
+ mod: u64;
+}
+drmModeFormatModifierIterator :: _drmModeFormatModifierIterator;
+_drmModePlane :: struct {
+ count_formats: u32 #align 8;
+ formats: *u32;
+ plane_id: u32;
+ crtc_id: u32;
+ fb_id: u32;
+ crtc_x: u32;
+ crtc_y: u32;
+ x: u32;
+ y: u32;
+ possible_crtcs: u32;
+ gamma_size: u32;
+}
+drmModePlane :: _drmModePlane;
+drmModePlanePtr :: *_drmModePlane;
+_drmModePlaneRes :: struct {
+ count_planes: u32 #align 8;
+ planes: *u32;
+}
+drmModePlaneRes :: _drmModePlaneRes;
+drmModePlaneResPtr :: *_drmModePlaneRes;
+drmModeFreeModeInfo :: (ptr: drmModeModeInfoPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeResources :: (ptr: drmModeResPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeFB :: (ptr: drmModeFBPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeFB2 :: (ptr: drmModeFB2Ptr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeCrtc :: (ptr: drmModeCrtcPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeConnector :: (ptr: drmModeConnectorPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreeEncoder :: (ptr: drmModeEncoderPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreePlane :: (ptr: drmModePlanePtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeFreePlaneResources :: (ptr: drmModePlaneResPtr) -> void #c_call #foreign libwlroots_0_20;
+// Check whether the DRM node supports Kernel Mode-Setting.
+//
+// Returns 1 if suitable for KMS, 0 otherwise.
+drmIsKMS :: (fd: s32) -> s32 #c_call #foreign libwlroots_0_20;
+// Retrieves all of the resources associated with a card.
+drmModeGetResources :: (fd: s32) -> drmModeResPtr #c_call #foreign libwlroots_0_20;
+// Retrieve information about framebuffer bufferId
+drmModeGetFB :: (fd: s32, bufferId: u32) -> drmModeFBPtr #c_call #foreign libwlroots_0_20;
+drmModeGetFB2 :: (fd: s32, bufferId: u32) -> drmModeFB2Ptr #c_call #foreign libwlroots_0_20;
+// Creates a new framebuffer with an buffer object as its scanout buffer.
+drmModeAddFB :: (fd: s32, width: u32, height: u32, depth: u8, bpp: u8, pitch: u32, bo_handle: u32, buf_id: *u32) -> s32 #c_call #foreign libwlroots_0_20;
+// ...with a specific pixel format
+drmModeAddFB2 :: (fd: s32, width: u32, height: u32, pixel_format: u32, bo_handles: *[4] u32, pitches: *[4] u32, offsets: *[4] u32, buf_id: *u32, flags: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// ...with format modifiers
+drmModeAddFB2WithModifiers :: (fd: s32, width: u32, height: u32, pixel_format: u32, bo_handles: *[4] u32, pitches: *[4] u32, offsets: *[4] u32, modifier: *[4] u64, buf_id: *u32, flags: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Destroies the given framebuffer.
+drmModeRmFB :: (fd: s32, bufferId: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Close a framebuffer.
+//
+// Same as [drmModeRmFB], except it doesn't implicitly disable planes and CRTCs.
+drmModeCloseFB :: (fd: s32, buffer_id: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Mark a region of a framebuffer as dirty.
+drmModeDirtyFB :: (fd: s32, bufferId: u32, clips: drmModeClipPtr, num_clips: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Retrieve information about the ctrt crtcId
+drmModeGetCrtc :: (fd: s32, crtcId: u32) -> drmModeCrtcPtr #c_call #foreign libwlroots_0_20;
+// Set the mode on a crtc crtcId with the given mode modeId.
+drmModeSetCrtc :: (fd: s32, crtcId: u32, bufferId: u32, x: u32, y: u32, connectors: *u32, count: s32, mode: drmModeModeInfoPtr) -> s32 #c_call #foreign libwlroots_0_20;
+// Set the cursor on crtc
+drmModeSetCursor :: (fd: s32, crtcId: u32, bo_handle: u32, width: u32, height: u32) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeSetCursor2 :: (fd: s32, crtcId: u32, bo_handle: u32, width: u32, height: u32, hot_x: s32, hot_y: s32) -> s32 #c_call #foreign libwlroots_0_20;
+// Move the cursor on crtc
+drmModeMoveCursor :: (fd: s32, crtcId: u32, x: s32, y: s32) -> s32 #c_call #foreign libwlroots_0_20;
+// Encoder functions
+drmModeGetEncoder :: (fd: s32, encoder_id: u32) -> drmModeEncoderPtr #c_call #foreign libwlroots_0_20;
+// Retrieve all information about the connector connectorId. This will do a forced probe on the
+// connector to retrieve remote information such as EDIDs from the display device.
+drmModeGetConnector :: (fd: s32, connectorId: u32) -> drmModeConnectorPtr #c_call #foreign libwlroots_0_20;
+// Retrieve current information, i.e the currently active mode and encoder, about the connector
+// connectorId. This will not do any probing on the connector or remote device, and only reports
+// what is currently known. For the complete set of modes and encoders associated with the connector
+// use [drmModeGetConnector] which will do a probe to determine any display link changes first.
+drmModeGetConnectorCurrent :: (fd: s32, connector_id: u32) -> drmModeConnectorPtr #c_call #foreign libwlroots_0_20;
+// Get a bitmask of CRTCs a connector is compatible with.
+//
+// The bits reference CRTC indices. If the n-th CRTC is compatible with the connector, the n-th bit
+// will be set. The indices are taken from the array returned by [drmModeGetResources]. The indices
+// are different from the object IDs.
+//
+// Zero is returned on error.
+drmModeConnectorGetPossibleCrtcs :: (fd: s32, connector: *drmModeConnector) -> u32 #c_call #foreign libwlroots_0_20;
+// Attaches the given mode to an connector.
+drmModeAttachMode :: (fd: s32, connectorId: u32, mode_info: drmModeModeInfoPtr) -> s32 #c_call #foreign libwlroots_0_20;
+// Detaches a mode from the connector must be unused, by the given mode.
+drmModeDetachMode :: (fd: s32, connectorId: u32, mode_info: drmModeModeInfoPtr) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeGetProperty :: (fd: s32, propertyId: u32) -> drmModePropertyPtr #c_call #foreign libwlroots_0_20;
+drmModeFreeProperty :: (ptr: drmModePropertyPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeGetPropertyBlob :: (fd: s32, blob_id: u32) -> drmModePropertyBlobPtr #c_call #foreign libwlroots_0_20;
+drmModeFormatModifierBlobIterNext :: (blob: *drmModePropertyBlobRes, iter: *drmModeFormatModifierIterator) -> bool #c_call #foreign libwlroots_0_20;
+drmModeFreePropertyBlob :: (ptr: drmModePropertyBlobPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeConnectorSetProperty :: (fd: s32, connector_id: u32, property_id: u32, value: u64) -> s32 #c_call #foreign libwlroots_0_20;
+drmCheckModesettingSupported :: (busid: *u8) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeCrtcSetGamma :: (fd: s32, crtc_id: u32, size: u32, red: *u16, green: *u16, blue: *u16) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeCrtcGetGamma :: (fd: s32, crtc_id: u32, size: u32, red: *u16, green: *u16, blue: *u16) -> s32 #c_call #foreign libwlroots_0_20;
+drmModePageFlip :: (fd: s32, crtc_id: u32, fb_id: u32, flags: u32, user_data: *void) -> s32 #c_call #foreign libwlroots_0_20;
+drmModePageFlipTarget :: (fd: s32, crtc_id: u32, fb_id: u32, flags: u32, user_data: *void, target_vblank: u32) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeGetPlaneResources :: (fd: s32) -> drmModePlaneResPtr #c_call #foreign libwlroots_0_20;
+drmModeGetPlane :: (fd: s32, plane_id: u32) -> drmModePlanePtr #c_call #foreign libwlroots_0_20;
+drmModeSetPlane :: (fd: s32, plane_id: u32, crtc_id: u32, fb_id: u32, flags: u32, crtc_x: s32, crtc_y: s32, crtc_w: u32, crtc_h: u32, src_x: u32, src_y: u32, src_w: u32, src_h: u32) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeObjectGetProperties :: (fd: s32, object_id: u32, object_type: u32) -> drmModeObjectPropertiesPtr #c_call #foreign libwlroots_0_20;
+drmModeFreeObjectProperties :: (ptr: drmModeObjectPropertiesPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeObjectSetProperty :: (fd: s32, object_id: u32, object_type: u32, property_id: u32, value: u64) -> s32 #c_call #foreign libwlroots_0_20;
+_drmModeAtomicReq :: struct {} // Native incomplete type; pointers only.
+drmModeAtomicReq :: _drmModeAtomicReq;
+drmModeAtomicReqPtr :: *_drmModeAtomicReq;
+drmModeAtomicAlloc :: () -> drmModeAtomicReqPtr #c_call #foreign libwlroots_0_20;
+drmModeAtomicDuplicate :: (req: drmModeAtomicReqPtr) -> drmModeAtomicReqPtr #c_call #foreign libwlroots_0_20;
+drmModeAtomicMerge :: (base: drmModeAtomicReqPtr, augment: drmModeAtomicReqPtr) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeAtomicFree :: (req: drmModeAtomicReqPtr) -> void #c_call #foreign libwlroots_0_20;
+drmModeAtomicGetCursor :: (req: drmModeAtomicReqPtr) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeAtomicSetCursor :: (req: drmModeAtomicReqPtr, cursor: s32) -> void #c_call #foreign libwlroots_0_20;
+drmModeAtomicAddProperty :: (req: drmModeAtomicReqPtr, object_id: u32, property_id: u32, value: u64) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeAtomicCommit :: (fd: s32, req: drmModeAtomicReqPtr, flags: u32, user_data: *void) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeCreatePropertyBlob :: (fd: s32, data: *void, size: u64, id: *u32) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeDestroyPropertyBlob :: (fd: s32, id: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// DRM mode lease APIs. These create and manage new `drm_masters` with access to a subset of the
+// available DRM resources
+drmModeCreateLease :: (fd: s32, objects: *u32, num_objects: s32, flags: s32, lessee_id: *u32) -> s32 #c_call #foreign libwlroots_0_20;
+drmModeLesseeList :: struct {
+ count: u32 #align 4;
+ lessees: [0] u32;
+}
+drmModeLesseeListRes :: drmModeLesseeList;
+drmModeLesseeListPtr :: *drmModeLesseeList;
+drmModeListLessees :: (fd: s32) -> drmModeLesseeListPtr #c_call #foreign libwlroots_0_20;
+drmModeObjectList :: struct {
+ count: u32 #align 4;
+ objects: [0] u32;
+}
+drmModeObjectListRes :: drmModeObjectList;
+drmModeObjectListPtr :: *drmModeObjectList;
+drmModeGetLease :: (fd: s32) -> drmModeObjectListPtr #c_call #foreign libwlroots_0_20;
+drmModeRevokeLease :: (fd: s32, lessee_id: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Get a string describing a connector type.
+//
+// NULL is returned if the connector type is unsupported. Callers should handle this gracefully,
+// e.g. by falling back to "Unknown" or printing the raw value.
+drmModeGetConnectorTypeName :: (connector_type: u32) -> *u8 #c_call #foreign libwlroots_0_20;
+// Create a dumb buffer.
+//
+// Given a width, height and bits-per-pixel, the kernel will return a buffer handle, pitch and size.
+// The flags must be zero.
+//
+// Returns 0 on success, negative errno on error.
+drmModeCreateDumbBuffer :: (fd: s32, width: u32, height: u32, bpp: u32, flags: u32, handle: *u32, pitch: *u32, size: *u64) -> s32 #c_call #foreign libwlroots_0_20;
+// Destroy a dumb buffer.
+//
+// Returns 0 on success, negative errno on error.
+drmModeDestroyDumbBuffer :: (fd: s32, handle: u32) -> s32 #c_call #foreign libwlroots_0_20;
+// Prepare a dumb buffer for mapping.
+//
+// The kernel returns an offset which can be used as an argument to mmap(2) on the DRM FD.
+//
+// Returns 0 on success, negative errno on error.
+drmModeMapDumbBuffer :: (fd: s32, handle: u32, offset: *u64) -> s32 #c_call #foreign libwlroots_0_20;
 udev :: struct {} // Native incomplete type; pointers only.
 udev_device :: struct {} // Native incomplete type; pointers only.
 udev_monitor :: struct {} // Native incomplete type; pointers only.
@@ -7646,8 +10026,8 @@ wlr_drm_syncobj_timeline_transfer :: (dst: *wlr_drm_syncobj_timeline, dst_point:
 //
 // Flags can be:
 //
-// - `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT` to wait for the point to be signalled
-// - `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE` to only wait for a fence to materialize
+// - [DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT] to wait for the point to be signalled
+// - [DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE] to only wait for a fence to materialize
 wlr_drm_syncobj_timeline_check :: (timeline: *wlr_drm_syncobj_timeline, point: u64, flags: u32, result: *bool) -> bool #c_call #foreign libwlroots_0_20;
 // Signals a timeline point.
 wlr_drm_syncobj_timeline_signal :: (timeline: *wlr_drm_syncobj_timeline, point: u64) -> bool #c_call #foreign libwlroots_0_20;
@@ -17834,7 +20214,6 @@ wlr_xwayland_surface_fetch_icon :: (xsurface: *wlr_xwayland_surface, icon_reply:
 wlr_xwayland_get_xwm_connection :: (wlr_xwayland: *wlr_xwayland) -> *xcb_connection_t #c_call #foreign libwlroots_0_20;
 wlr_buffer_impl :: struct {} // Native incomplete type; pointers only.
 wlr_output_layer_state :: struct {} // Native incomplete type; pointers only.
-wlr_drm_lease :: struct {} // Native incomplete type; pointers only.
 wlr_ext_image_capture_source_v1_interface :: struct {} // Native incomplete type; pointers only.
 wlr_linux_dmabuf_feedback_v1_compiled :: struct {} // Native incomplete type; pointers only.
 wlr_output_layer_feedback_event :: struct {} // Native incomplete type; pointers only.
@@ -18494,6 +20873,784 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(size_of(wlr_device_change_event) == 12);
 #assert(align_of(wlr_device_change_event) == 4);
 #assert(offset_of(wlr_device_change_event, "type") == 0);
+#assert(size_of(_drmModeModeInfo) == 68);
+#assert(align_of(_drmModeModeInfo) == 4);
+#assert(offset_of(_drmModeModeInfo, "clock") == 0);
+#assert(offset_of(_drmModeModeInfo, "hdisplay") == 4);
+#assert(offset_of(_drmModeModeInfo, "hsync_start") == 6);
+#assert(offset_of(_drmModeModeInfo, "hsync_end") == 8);
+#assert(offset_of(_drmModeModeInfo, "htotal") == 10);
+#assert(offset_of(_drmModeModeInfo, "hskew") == 12);
+#assert(offset_of(_drmModeModeInfo, "vdisplay") == 14);
+#assert(offset_of(_drmModeModeInfo, "vsync_start") == 16);
+#assert(offset_of(_drmModeModeInfo, "vsync_end") == 18);
+#assert(offset_of(_drmModeModeInfo, "vtotal") == 20);
+#assert(offset_of(_drmModeModeInfo, "vscan") == 22);
+#assert(offset_of(_drmModeModeInfo, "vrefresh") == 24);
+#assert(offset_of(_drmModeModeInfo, "flags") == 28);
+#assert(offset_of(_drmModeModeInfo, "type") == 32);
+#assert(offset_of(_drmModeModeInfo, "name") == 36);
+#assert(size_of(wlr_drm_lease) == 40);
+#assert(align_of(wlr_drm_lease) == 8);
+#assert(offset_of(wlr_drm_lease, "fd") == 0);
+#assert(offset_of(wlr_drm_lease, "lessee_id") == 4);
+#assert(offset_of(wlr_drm_lease, "backend") == 8);
+#assert(offset_of(wlr_drm_lease, "events") == 16);
+#assert(offset_of(wlr_drm_lease, "data") == 32);
+#assert(size_of(drm_clip_rect) == 8);
+#assert(align_of(drm_clip_rect) == 2);
+#assert(offset_of(drm_clip_rect, "x1") == 0);
+#assert(offset_of(drm_clip_rect, "y1") == 2);
+#assert(offset_of(drm_clip_rect, "x2") == 4);
+#assert(offset_of(drm_clip_rect, "y2") == 6);
+#assert(size_of(drm_drawable_info) == 16);
+#assert(align_of(drm_drawable_info) == 8);
+#assert(offset_of(drm_drawable_info, "num_rects") == 0);
+#assert(offset_of(drm_drawable_info, "rects") == 8);
+#assert(size_of(drm_tex_region) == 8);
+#assert(align_of(drm_tex_region) == 4);
+#assert(offset_of(drm_tex_region, "next") == 0);
+#assert(offset_of(drm_tex_region, "prev") == 1);
+#assert(offset_of(drm_tex_region, "in_use") == 2);
+#assert(offset_of(drm_tex_region, "padding") == 3);
+#assert(offset_of(drm_tex_region, "age") == 4);
+#assert(size_of(drm_hw_lock) == 64);
+#assert(align_of(drm_hw_lock) == 4);
+#assert(offset_of(drm_hw_lock, "lock") == 0);
+#assert(offset_of(drm_hw_lock, "padding") == 4);
+#assert(size_of(drm_version) == 64);
+#assert(align_of(drm_version) == 8);
+#assert(offset_of(drm_version, "version_major") == 0);
+#assert(offset_of(drm_version, "version_minor") == 4);
+#assert(offset_of(drm_version, "version_patchlevel") == 8);
+#assert(offset_of(drm_version, "name_len") == 16);
+#assert(offset_of(drm_version, "name") == 24);
+#assert(offset_of(drm_version, "date_len") == 32);
+#assert(offset_of(drm_version, "date") == 40);
+#assert(offset_of(drm_version, "desc_len") == 48);
+#assert(offset_of(drm_version, "desc") == 56);
+#assert(size_of(drm_unique) == 16);
+#assert(align_of(drm_unique) == 8);
+#assert(offset_of(drm_unique, "unique_len") == 0);
+#assert(offset_of(drm_unique, "unique") == 8);
+#assert(size_of(drm_list) == 16);
+#assert(align_of(drm_list) == 8);
+#assert(offset_of(drm_list, "count") == 0);
+#assert(offset_of(drm_list, "version") == 8);
+#assert(size_of(drm_block) == 4);
+#assert(align_of(drm_block) == 4);
+#assert(offset_of(drm_block, "unused") == 0);
+#assert(size_of(drm_control) == 8);
+#assert(align_of(drm_control) == 4);
+#assert(offset_of(drm_control, "func") == 0);
+#assert(offset_of(drm_control, "irq") == 4);
+#assert(size_of(drm_ctx_priv_map) == 16);
+#assert(align_of(drm_ctx_priv_map) == 8);
+#assert(offset_of(drm_ctx_priv_map, "ctx_id") == 0);
+#assert(offset_of(drm_ctx_priv_map, "handle") == 8);
+#assert(size_of(drm_map) == 40);
+#assert(align_of(drm_map) == 8);
+#assert(offset_of(drm_map, "offset") == 0);
+#assert(offset_of(drm_map, "size") == 8);
+#assert(offset_of(drm_map, "type") == 16);
+#assert(offset_of(drm_map, "flags") == 20);
+#assert(offset_of(drm_map, "handle") == 24);
+#assert(offset_of(drm_map, "mtrr") == 32);
+#assert(size_of(drm_client) == 40);
+#assert(align_of(drm_client) == 8);
+#assert(offset_of(drm_client, "idx") == 0);
+#assert(offset_of(drm_client, "auth") == 4);
+#assert(offset_of(drm_client, "pid") == 8);
+#assert(offset_of(drm_client, "uid") == 16);
+#assert(offset_of(drm_client, "magic") == 24);
+#assert(offset_of(drm_client, "iocs") == 32);
+#assert(size_of(drm_stats) == 248);
+#assert(align_of(drm_stats) == 8);
+#assert(offset_of(drm_stats, "count") == 0);
+#assert(offset_of(drm_stats, "data") == 8);
+#assert(size_of(drm_lock) == 8);
+#assert(align_of(drm_lock) == 4);
+#assert(offset_of(drm_lock, "_context") == 0);
+#assert(offset_of(drm_lock, "flags") == 4);
+#assert(size_of(drm_buf_desc) == 32);
+#assert(align_of(drm_buf_desc) == 8);
+#assert(offset_of(drm_buf_desc, "count") == 0);
+#assert(offset_of(drm_buf_desc, "size") == 4);
+#assert(offset_of(drm_buf_desc, "low_mark") == 8);
+#assert(offset_of(drm_buf_desc, "high_mark") == 12);
+#assert(offset_of(drm_buf_desc, "flags") == 16);
+#assert(offset_of(drm_buf_desc, "agp_start") == 24);
+#assert(size_of(drm_buf_info) == 16);
+#assert(align_of(drm_buf_info) == 8);
+#assert(offset_of(drm_buf_info, "count") == 0);
+#assert(offset_of(drm_buf_info, "list") == 8);
+#assert(size_of(drm_buf_free) == 16);
+#assert(align_of(drm_buf_free) == 8);
+#assert(offset_of(drm_buf_free, "count") == 0);
+#assert(offset_of(drm_buf_free, "list") == 8);
+#assert(size_of(drm_buf_pub) == 24);
+#assert(align_of(drm_buf_pub) == 8);
+#assert(offset_of(drm_buf_pub, "idx") == 0);
+#assert(offset_of(drm_buf_pub, "total") == 4);
+#assert(offset_of(drm_buf_pub, "used") == 8);
+#assert(offset_of(drm_buf_pub, "address") == 16);
+#assert(size_of(drm_buf_map) == 24);
+#assert(align_of(drm_buf_map) == 8);
+#assert(offset_of(drm_buf_map, "count") == 0);
+#assert(offset_of(drm_buf_map, "virtual") == 8);
+#assert(offset_of(drm_buf_map, "list") == 16);
+#assert(size_of(drm_dma) == 64);
+#assert(align_of(drm_dma) == 8);
+#assert(offset_of(drm_dma, "_context") == 0);
+#assert(offset_of(drm_dma, "send_count") == 4);
+#assert(offset_of(drm_dma, "send_indices") == 8);
+#assert(offset_of(drm_dma, "send_sizes") == 16);
+#assert(offset_of(drm_dma, "flags") == 24);
+#assert(offset_of(drm_dma, "request_count") == 28);
+#assert(offset_of(drm_dma, "request_size") == 32);
+#assert(offset_of(drm_dma, "request_indices") == 40);
+#assert(offset_of(drm_dma, "request_sizes") == 48);
+#assert(offset_of(drm_dma, "granted_count") == 56);
+#assert(size_of(drm_ctx) == 8);
+#assert(align_of(drm_ctx) == 4);
+#assert(offset_of(drm_ctx, "handle") == 0);
+#assert(offset_of(drm_ctx, "flags") == 4);
+#assert(size_of(drm_ctx_res) == 16);
+#assert(align_of(drm_ctx_res) == 8);
+#assert(offset_of(drm_ctx_res, "count") == 0);
+#assert(offset_of(drm_ctx_res, "contexts") == 8);
+#assert(size_of(drm_draw) == 4);
+#assert(align_of(drm_draw) == 4);
+#assert(offset_of(drm_draw, "handle") == 0);
+#assert(size_of(drm_update_draw) == 24);
+#assert(align_of(drm_update_draw) == 8);
+#assert(offset_of(drm_update_draw, "handle") == 0);
+#assert(offset_of(drm_update_draw, "type") == 4);
+#assert(offset_of(drm_update_draw, "num") == 8);
+#assert(offset_of(drm_update_draw, "data") == 16);
+#assert(size_of(drm_auth) == 4);
+#assert(align_of(drm_auth) == 4);
+#assert(offset_of(drm_auth, "magic") == 0);
+#assert(size_of(drm_irq_busid) == 16);
+#assert(align_of(drm_irq_busid) == 4);
+#assert(offset_of(drm_irq_busid, "irq") == 0);
+#assert(offset_of(drm_irq_busid, "busnum") == 4);
+#assert(offset_of(drm_irq_busid, "devnum") == 8);
+#assert(offset_of(drm_irq_busid, "funcnum") == 12);
+#assert(size_of(drm_wait_vblank_request) == 16);
+#assert(align_of(drm_wait_vblank_request) == 8);
+#assert(offset_of(drm_wait_vblank_request, "type") == 0);
+#assert(offset_of(drm_wait_vblank_request, "sequence") == 4);
+#assert(offset_of(drm_wait_vblank_request, "signal") == 8);
+#assert(size_of(drm_wait_vblank_reply) == 24);
+#assert(align_of(drm_wait_vblank_reply) == 8);
+#assert(offset_of(drm_wait_vblank_reply, "type") == 0);
+#assert(offset_of(drm_wait_vblank_reply, "sequence") == 4);
+#assert(offset_of(drm_wait_vblank_reply, "tval_sec") == 8);
+#assert(offset_of(drm_wait_vblank_reply, "tval_usec") == 16);
+#assert(size_of(drm_wait_vblank) == 24);
+#assert(align_of(drm_wait_vblank) == 8);
+#assert(offset_of(drm_wait_vblank, "request") == 0);
+#assert(offset_of(drm_wait_vblank, "reply") == 0);
+#assert(size_of(drm_modeset_ctl) == 8);
+#assert(align_of(drm_modeset_ctl) == 4);
+#assert(offset_of(drm_modeset_ctl, "crtc") == 0);
+#assert(offset_of(drm_modeset_ctl, "cmd") == 4);
+#assert(size_of(drm_agp_mode) == 8);
+#assert(align_of(drm_agp_mode) == 8);
+#assert(offset_of(drm_agp_mode, "mode") == 0);
+#assert(size_of(drm_agp_buffer) == 32);
+#assert(align_of(drm_agp_buffer) == 8);
+#assert(offset_of(drm_agp_buffer, "size") == 0);
+#assert(offset_of(drm_agp_buffer, "handle") == 8);
+#assert(offset_of(drm_agp_buffer, "type") == 16);
+#assert(offset_of(drm_agp_buffer, "physical") == 24);
+#assert(size_of(drm_agp_binding) == 16);
+#assert(align_of(drm_agp_binding) == 8);
+#assert(offset_of(drm_agp_binding, "handle") == 0);
+#assert(offset_of(drm_agp_binding, "offset") == 8);
+#assert(size_of(drm_agp_info) == 56);
+#assert(align_of(drm_agp_info) == 8);
+#assert(offset_of(drm_agp_info, "agp_version_major") == 0);
+#assert(offset_of(drm_agp_info, "agp_version_minor") == 4);
+#assert(offset_of(drm_agp_info, "mode") == 8);
+#assert(offset_of(drm_agp_info, "aperture_base") == 16);
+#assert(offset_of(drm_agp_info, "aperture_size") == 24);
+#assert(offset_of(drm_agp_info, "memory_allowed") == 32);
+#assert(offset_of(drm_agp_info, "memory_used") == 40);
+#assert(offset_of(drm_agp_info, "id_vendor") == 48);
+#assert(offset_of(drm_agp_info, "id_device") == 50);
+#assert(size_of(drm_scatter_gather) == 16);
+#assert(align_of(drm_scatter_gather) == 8);
+#assert(offset_of(drm_scatter_gather, "size") == 0);
+#assert(offset_of(drm_scatter_gather, "handle") == 8);
+#assert(size_of(drm_set_version) == 16);
+#assert(align_of(drm_set_version) == 4);
+#assert(offset_of(drm_set_version, "drm_di_major") == 0);
+#assert(offset_of(drm_set_version, "drm_di_minor") == 4);
+#assert(offset_of(drm_set_version, "drm_dd_major") == 8);
+#assert(offset_of(drm_set_version, "drm_dd_minor") == 12);
+#assert(size_of(drm_gem_close) == 8);
+#assert(align_of(drm_gem_close) == 4);
+#assert(offset_of(drm_gem_close, "handle") == 0);
+#assert(offset_of(drm_gem_close, "pad") == 4);
+#assert(size_of(drm_gem_flink) == 8);
+#assert(align_of(drm_gem_flink) == 4);
+#assert(offset_of(drm_gem_flink, "handle") == 0);
+#assert(offset_of(drm_gem_flink, "name") == 4);
+#assert(size_of(drm_gem_open) == 16);
+#assert(align_of(drm_gem_open) == 8);
+#assert(offset_of(drm_gem_open, "name") == 0);
+#assert(offset_of(drm_gem_open, "handle") == 4);
+#assert(offset_of(drm_gem_open, "size") == 8);
+#assert(size_of(drm_gem_change_handle) == 8);
+#assert(align_of(drm_gem_change_handle) == 4);
+#assert(offset_of(drm_gem_change_handle, "handle") == 0);
+#assert(offset_of(drm_gem_change_handle, "new_handle") == 4);
+#assert(size_of(drm_get_cap) == 16);
+#assert(align_of(drm_get_cap) == 8);
+#assert(offset_of(drm_get_cap, "capability") == 0);
+#assert(offset_of(drm_get_cap, "value") == 8);
+#assert(size_of(drm_set_client_cap) == 16);
+#assert(align_of(drm_set_client_cap) == 8);
+#assert(offset_of(drm_set_client_cap, "capability") == 0);
+#assert(offset_of(drm_set_client_cap, "value") == 8);
+#assert(size_of(drm_prime_handle) == 12);
+#assert(align_of(drm_prime_handle) == 4);
+#assert(offset_of(drm_prime_handle, "handle") == 0);
+#assert(offset_of(drm_prime_handle, "flags") == 4);
+#assert(offset_of(drm_prime_handle, "fd") == 8);
+#assert(size_of(drm_syncobj_create) == 8);
+#assert(align_of(drm_syncobj_create) == 4);
+#assert(offset_of(drm_syncobj_create, "handle") == 0);
+#assert(offset_of(drm_syncobj_create, "flags") == 4);
+#assert(size_of(drm_syncobj_destroy) == 8);
+#assert(align_of(drm_syncobj_destroy) == 4);
+#assert(offset_of(drm_syncobj_destroy, "handle") == 0);
+#assert(offset_of(drm_syncobj_destroy, "pad") == 4);
+#assert(size_of(drm_syncobj_handle) == 24);
+#assert(align_of(drm_syncobj_handle) == 8);
+#assert(offset_of(drm_syncobj_handle, "handle") == 0);
+#assert(offset_of(drm_syncobj_handle, "flags") == 4);
+#assert(offset_of(drm_syncobj_handle, "fd") == 8);
+#assert(offset_of(drm_syncobj_handle, "pad") == 12);
+#assert(offset_of(drm_syncobj_handle, "point") == 16);
+#assert(size_of(drm_syncobj_transfer) == 32);
+#assert(align_of(drm_syncobj_transfer) == 8);
+#assert(offset_of(drm_syncobj_transfer, "src_handle") == 0);
+#assert(offset_of(drm_syncobj_transfer, "dst_handle") == 4);
+#assert(offset_of(drm_syncobj_transfer, "src_point") == 8);
+#assert(offset_of(drm_syncobj_transfer, "dst_point") == 16);
+#assert(offset_of(drm_syncobj_transfer, "flags") == 24);
+#assert(offset_of(drm_syncobj_transfer, "pad") == 28);
+#assert(size_of(drm_syncobj_wait) == 40);
+#assert(align_of(drm_syncobj_wait) == 8);
+#assert(offset_of(drm_syncobj_wait, "handles") == 0);
+#assert(offset_of(drm_syncobj_wait, "timeout_nsec") == 8);
+#assert(offset_of(drm_syncobj_wait, "count_handles") == 16);
+#assert(offset_of(drm_syncobj_wait, "flags") == 20);
+#assert(offset_of(drm_syncobj_wait, "first_signaled") == 24);
+#assert(offset_of(drm_syncobj_wait, "pad") == 28);
+#assert(offset_of(drm_syncobj_wait, "deadline_nsec") == 32);
+#assert(size_of(drm_syncobj_timeline_wait) == 48);
+#assert(align_of(drm_syncobj_timeline_wait) == 8);
+#assert(offset_of(drm_syncobj_timeline_wait, "handles") == 0);
+#assert(offset_of(drm_syncobj_timeline_wait, "points") == 8);
+#assert(offset_of(drm_syncobj_timeline_wait, "timeout_nsec") == 16);
+#assert(offset_of(drm_syncobj_timeline_wait, "count_handles") == 24);
+#assert(offset_of(drm_syncobj_timeline_wait, "flags") == 28);
+#assert(offset_of(drm_syncobj_timeline_wait, "first_signaled") == 32);
+#assert(offset_of(drm_syncobj_timeline_wait, "pad") == 36);
+#assert(offset_of(drm_syncobj_timeline_wait, "deadline_nsec") == 40);
+#assert(size_of(drm_syncobj_eventfd) == 24);
+#assert(align_of(drm_syncobj_eventfd) == 8);
+#assert(offset_of(drm_syncobj_eventfd, "handle") == 0);
+#assert(offset_of(drm_syncobj_eventfd, "flags") == 4);
+#assert(offset_of(drm_syncobj_eventfd, "point") == 8);
+#assert(offset_of(drm_syncobj_eventfd, "fd") == 16);
+#assert(offset_of(drm_syncobj_eventfd, "pad") == 20);
+#assert(size_of(drm_syncobj_array) == 16);
+#assert(align_of(drm_syncobj_array) == 8);
+#assert(offset_of(drm_syncobj_array, "handles") == 0);
+#assert(offset_of(drm_syncobj_array, "count_handles") == 8);
+#assert(offset_of(drm_syncobj_array, "pad") == 12);
+#assert(size_of(drm_syncobj_timeline_array) == 24);
+#assert(align_of(drm_syncobj_timeline_array) == 8);
+#assert(offset_of(drm_syncobj_timeline_array, "handles") == 0);
+#assert(offset_of(drm_syncobj_timeline_array, "points") == 8);
+#assert(offset_of(drm_syncobj_timeline_array, "count_handles") == 16);
+#assert(offset_of(drm_syncobj_timeline_array, "flags") == 20);
+#assert(size_of(drm_crtc_get_sequence) == 24);
+#assert(align_of(drm_crtc_get_sequence) == 8);
+#assert(offset_of(drm_crtc_get_sequence, "crtc_id") == 0);
+#assert(offset_of(drm_crtc_get_sequence, "active") == 4);
+#assert(offset_of(drm_crtc_get_sequence, "sequence") == 8);
+#assert(offset_of(drm_crtc_get_sequence, "sequence_ns") == 16);
+#assert(size_of(drm_crtc_queue_sequence) == 24);
+#assert(align_of(drm_crtc_queue_sequence) == 8);
+#assert(offset_of(drm_crtc_queue_sequence, "crtc_id") == 0);
+#assert(offset_of(drm_crtc_queue_sequence, "flags") == 4);
+#assert(offset_of(drm_crtc_queue_sequence, "sequence") == 8);
+#assert(offset_of(drm_crtc_queue_sequence, "user_data") == 16);
+#assert(size_of(drm_set_client_name) == 16);
+#assert(align_of(drm_set_client_name) == 8);
+#assert(offset_of(drm_set_client_name, "name_len") == 0);
+#assert(offset_of(drm_set_client_name, "name") == 8);
+#assert(size_of(drm_mode_modeinfo) == 68);
+#assert(align_of(drm_mode_modeinfo) == 4);
+#assert(offset_of(drm_mode_modeinfo, "clock") == 0);
+#assert(offset_of(drm_mode_modeinfo, "hdisplay") == 4);
+#assert(offset_of(drm_mode_modeinfo, "hsync_start") == 6);
+#assert(offset_of(drm_mode_modeinfo, "hsync_end") == 8);
+#assert(offset_of(drm_mode_modeinfo, "htotal") == 10);
+#assert(offset_of(drm_mode_modeinfo, "hskew") == 12);
+#assert(offset_of(drm_mode_modeinfo, "vdisplay") == 14);
+#assert(offset_of(drm_mode_modeinfo, "vsync_start") == 16);
+#assert(offset_of(drm_mode_modeinfo, "vsync_end") == 18);
+#assert(offset_of(drm_mode_modeinfo, "vtotal") == 20);
+#assert(offset_of(drm_mode_modeinfo, "vscan") == 22);
+#assert(offset_of(drm_mode_modeinfo, "vrefresh") == 24);
+#assert(offset_of(drm_mode_modeinfo, "flags") == 28);
+#assert(offset_of(drm_mode_modeinfo, "type") == 32);
+#assert(offset_of(drm_mode_modeinfo, "name") == 36);
+#assert(size_of(drm_mode_card_res) == 64);
+#assert(align_of(drm_mode_card_res) == 8);
+#assert(offset_of(drm_mode_card_res, "fb_id_ptr") == 0);
+#assert(offset_of(drm_mode_card_res, "crtc_id_ptr") == 8);
+#assert(offset_of(drm_mode_card_res, "connector_id_ptr") == 16);
+#assert(offset_of(drm_mode_card_res, "encoder_id_ptr") == 24);
+#assert(offset_of(drm_mode_card_res, "count_fbs") == 32);
+#assert(offset_of(drm_mode_card_res, "count_crtcs") == 36);
+#assert(offset_of(drm_mode_card_res, "count_connectors") == 40);
+#assert(offset_of(drm_mode_card_res, "count_encoders") == 44);
+#assert(offset_of(drm_mode_card_res, "min_width") == 48);
+#assert(offset_of(drm_mode_card_res, "max_width") == 52);
+#assert(offset_of(drm_mode_card_res, "min_height") == 56);
+#assert(offset_of(drm_mode_card_res, "max_height") == 60);
+#assert(size_of(drm_mode_crtc) == 104);
+#assert(align_of(drm_mode_crtc) == 8);
+#assert(offset_of(drm_mode_crtc, "set_connectors_ptr") == 0);
+#assert(offset_of(drm_mode_crtc, "count_connectors") == 8);
+#assert(offset_of(drm_mode_crtc, "crtc_id") == 12);
+#assert(offset_of(drm_mode_crtc, "fb_id") == 16);
+#assert(offset_of(drm_mode_crtc, "x") == 20);
+#assert(offset_of(drm_mode_crtc, "y") == 24);
+#assert(offset_of(drm_mode_crtc, "gamma_size") == 28);
+#assert(offset_of(drm_mode_crtc, "mode_valid") == 32);
+#assert(offset_of(drm_mode_crtc, "mode") == 36);
+#assert(size_of(drm_mode_set_plane) == 48);
+#assert(align_of(drm_mode_set_plane) == 4);
+#assert(offset_of(drm_mode_set_plane, "plane_id") == 0);
+#assert(offset_of(drm_mode_set_plane, "crtc_id") == 4);
+#assert(offset_of(drm_mode_set_plane, "fb_id") == 8);
+#assert(offset_of(drm_mode_set_plane, "flags") == 12);
+#assert(offset_of(drm_mode_set_plane, "crtc_x") == 16);
+#assert(offset_of(drm_mode_set_plane, "crtc_y") == 20);
+#assert(offset_of(drm_mode_set_plane, "crtc_w") == 24);
+#assert(offset_of(drm_mode_set_plane, "crtc_h") == 28);
+#assert(offset_of(drm_mode_set_plane, "src_x") == 32);
+#assert(offset_of(drm_mode_set_plane, "src_y") == 36);
+#assert(offset_of(drm_mode_set_plane, "src_h") == 40);
+#assert(offset_of(drm_mode_set_plane, "src_w") == 44);
+#assert(size_of(drm_mode_get_plane) == 32);
+#assert(align_of(drm_mode_get_plane) == 8);
+#assert(offset_of(drm_mode_get_plane, "plane_id") == 0);
+#assert(offset_of(drm_mode_get_plane, "crtc_id") == 4);
+#assert(offset_of(drm_mode_get_plane, "fb_id") == 8);
+#assert(offset_of(drm_mode_get_plane, "possible_crtcs") == 12);
+#assert(offset_of(drm_mode_get_plane, "gamma_size") == 16);
+#assert(offset_of(drm_mode_get_plane, "count_format_types") == 20);
+#assert(offset_of(drm_mode_get_plane, "format_type_ptr") == 24);
+#assert(size_of(drm_mode_get_plane_res) == 16);
+#assert(align_of(drm_mode_get_plane_res) == 8);
+#assert(offset_of(drm_mode_get_plane_res, "plane_id_ptr") == 0);
+#assert(offset_of(drm_mode_get_plane_res, "count_planes") == 8);
+#assert(size_of(drm_mode_get_encoder) == 20);
+#assert(align_of(drm_mode_get_encoder) == 4);
+#assert(offset_of(drm_mode_get_encoder, "encoder_id") == 0);
+#assert(offset_of(drm_mode_get_encoder, "encoder_type") == 4);
+#assert(offset_of(drm_mode_get_encoder, "crtc_id") == 8);
+#assert(offset_of(drm_mode_get_encoder, "possible_crtcs") == 12);
+#assert(offset_of(drm_mode_get_encoder, "possible_clones") == 16);
+#assert(size_of(drm_mode_get_connector) == 80);
+#assert(align_of(drm_mode_get_connector) == 8);
+#assert(offset_of(drm_mode_get_connector, "encoders_ptr") == 0);
+#assert(offset_of(drm_mode_get_connector, "modes_ptr") == 8);
+#assert(offset_of(drm_mode_get_connector, "props_ptr") == 16);
+#assert(offset_of(drm_mode_get_connector, "prop_values_ptr") == 24);
+#assert(offset_of(drm_mode_get_connector, "count_modes") == 32);
+#assert(offset_of(drm_mode_get_connector, "count_props") == 36);
+#assert(offset_of(drm_mode_get_connector, "count_encoders") == 40);
+#assert(offset_of(drm_mode_get_connector, "encoder_id") == 44);
+#assert(offset_of(drm_mode_get_connector, "connector_id") == 48);
+#assert(offset_of(drm_mode_get_connector, "connector_type") == 52);
+#assert(offset_of(drm_mode_get_connector, "connector_type_id") == 56);
+#assert(offset_of(drm_mode_get_connector, "connection") == 60);
+#assert(offset_of(drm_mode_get_connector, "mm_width") == 64);
+#assert(offset_of(drm_mode_get_connector, "mm_height") == 68);
+#assert(offset_of(drm_mode_get_connector, "subpixel") == 72);
+#assert(offset_of(drm_mode_get_connector, "pad") == 76);
+#assert(size_of(drm_mode_property_enum) == 40);
+#assert(align_of(drm_mode_property_enum) == 8);
+#assert(offset_of(drm_mode_property_enum, "value") == 0);
+#assert(offset_of(drm_mode_property_enum, "name") == 8);
+#assert(size_of(drm_mode_get_property) == 64);
+#assert(align_of(drm_mode_get_property) == 8);
+#assert(offset_of(drm_mode_get_property, "values_ptr") == 0);
+#assert(offset_of(drm_mode_get_property, "enum_blob_ptr") == 8);
+#assert(offset_of(drm_mode_get_property, "prop_id") == 16);
+#assert(offset_of(drm_mode_get_property, "flags") == 20);
+#assert(offset_of(drm_mode_get_property, "name") == 24);
+#assert(offset_of(drm_mode_get_property, "count_values") == 56);
+#assert(offset_of(drm_mode_get_property, "count_enum_blobs") == 60);
+#assert(size_of(drm_mode_connector_set_property) == 16);
+#assert(align_of(drm_mode_connector_set_property) == 8);
+#assert(offset_of(drm_mode_connector_set_property, "value") == 0);
+#assert(offset_of(drm_mode_connector_set_property, "prop_id") == 8);
+#assert(offset_of(drm_mode_connector_set_property, "connector_id") == 12);
+#assert(size_of(drm_mode_obj_get_properties) == 32);
+#assert(align_of(drm_mode_obj_get_properties) == 8);
+#assert(offset_of(drm_mode_obj_get_properties, "props_ptr") == 0);
+#assert(offset_of(drm_mode_obj_get_properties, "prop_values_ptr") == 8);
+#assert(offset_of(drm_mode_obj_get_properties, "count_props") == 16);
+#assert(offset_of(drm_mode_obj_get_properties, "obj_id") == 20);
+#assert(offset_of(drm_mode_obj_get_properties, "obj_type") == 24);
+#assert(size_of(drm_mode_obj_set_property) == 24);
+#assert(align_of(drm_mode_obj_set_property) == 8);
+#assert(offset_of(drm_mode_obj_set_property, "value") == 0);
+#assert(offset_of(drm_mode_obj_set_property, "prop_id") == 8);
+#assert(offset_of(drm_mode_obj_set_property, "obj_id") == 12);
+#assert(offset_of(drm_mode_obj_set_property, "obj_type") == 16);
+#assert(size_of(drm_mode_get_blob) == 16);
+#assert(align_of(drm_mode_get_blob) == 8);
+#assert(offset_of(drm_mode_get_blob, "blob_id") == 0);
+#assert(offset_of(drm_mode_get_blob, "length") == 4);
+#assert(offset_of(drm_mode_get_blob, "data") == 8);
+#assert(size_of(drm_mode_fb_cmd) == 28);
+#assert(align_of(drm_mode_fb_cmd) == 4);
+#assert(offset_of(drm_mode_fb_cmd, "fb_id") == 0);
+#assert(offset_of(drm_mode_fb_cmd, "width") == 4);
+#assert(offset_of(drm_mode_fb_cmd, "height") == 8);
+#assert(offset_of(drm_mode_fb_cmd, "pitch") == 12);
+#assert(offset_of(drm_mode_fb_cmd, "bpp") == 16);
+#assert(offset_of(drm_mode_fb_cmd, "depth") == 20);
+#assert(offset_of(drm_mode_fb_cmd, "handle") == 24);
+#assert(size_of(drm_mode_fb_cmd2) == 104);
+#assert(align_of(drm_mode_fb_cmd2) == 8);
+#assert(offset_of(drm_mode_fb_cmd2, "fb_id") == 0);
+#assert(offset_of(drm_mode_fb_cmd2, "width") == 4);
+#assert(offset_of(drm_mode_fb_cmd2, "height") == 8);
+#assert(offset_of(drm_mode_fb_cmd2, "pixel_format") == 12);
+#assert(offset_of(drm_mode_fb_cmd2, "flags") == 16);
+#assert(offset_of(drm_mode_fb_cmd2, "handles") == 20);
+#assert(offset_of(drm_mode_fb_cmd2, "pitches") == 36);
+#assert(offset_of(drm_mode_fb_cmd2, "offsets") == 52);
+#assert(offset_of(drm_mode_fb_cmd2, "modifier") == 72);
+#assert(size_of(drm_mode_fb_dirty_cmd) == 24);
+#assert(align_of(drm_mode_fb_dirty_cmd) == 8);
+#assert(offset_of(drm_mode_fb_dirty_cmd, "fb_id") == 0);
+#assert(offset_of(drm_mode_fb_dirty_cmd, "flags") == 4);
+#assert(offset_of(drm_mode_fb_dirty_cmd, "color") == 8);
+#assert(offset_of(drm_mode_fb_dirty_cmd, "num_clips") == 12);
+#assert(offset_of(drm_mode_fb_dirty_cmd, "clips_ptr") == 16);
+#assert(size_of(drm_mode_mode_cmd) == 72);
+#assert(align_of(drm_mode_mode_cmd) == 4);
+#assert(offset_of(drm_mode_mode_cmd, "connector_id") == 0);
+#assert(offset_of(drm_mode_mode_cmd, "mode") == 4);
+#assert(size_of(drm_mode_cursor) == 28);
+#assert(align_of(drm_mode_cursor) == 4);
+#assert(offset_of(drm_mode_cursor, "flags") == 0);
+#assert(offset_of(drm_mode_cursor, "crtc_id") == 4);
+#assert(offset_of(drm_mode_cursor, "x") == 8);
+#assert(offset_of(drm_mode_cursor, "y") == 12);
+#assert(offset_of(drm_mode_cursor, "width") == 16);
+#assert(offset_of(drm_mode_cursor, "height") == 20);
+#assert(offset_of(drm_mode_cursor, "handle") == 24);
+#assert(size_of(drm_mode_cursor2) == 36);
+#assert(align_of(drm_mode_cursor2) == 4);
+#assert(offset_of(drm_mode_cursor2, "flags") == 0);
+#assert(offset_of(drm_mode_cursor2, "crtc_id") == 4);
+#assert(offset_of(drm_mode_cursor2, "x") == 8);
+#assert(offset_of(drm_mode_cursor2, "y") == 12);
+#assert(offset_of(drm_mode_cursor2, "width") == 16);
+#assert(offset_of(drm_mode_cursor2, "height") == 20);
+#assert(offset_of(drm_mode_cursor2, "handle") == 24);
+#assert(offset_of(drm_mode_cursor2, "hot_x") == 28);
+#assert(offset_of(drm_mode_cursor2, "hot_y") == 32);
+#assert(size_of(drm_mode_crtc_lut) == 32);
+#assert(align_of(drm_mode_crtc_lut) == 8);
+#assert(offset_of(drm_mode_crtc_lut, "crtc_id") == 0);
+#assert(offset_of(drm_mode_crtc_lut, "gamma_size") == 4);
+#assert(offset_of(drm_mode_crtc_lut, "red") == 8);
+#assert(offset_of(drm_mode_crtc_lut, "green") == 16);
+#assert(offset_of(drm_mode_crtc_lut, "blue") == 24);
+#assert(size_of(drm_color_ctm) == 72);
+#assert(align_of(drm_color_ctm) == 8);
+#assert(offset_of(drm_color_ctm, "matrix") == 0);
+#assert(size_of(drm_color_ctm_3x4) == 96);
+#assert(align_of(drm_color_ctm_3x4) == 8);
+#assert(offset_of(drm_color_ctm_3x4, "matrix") == 0);
+#assert(size_of(drm_color_lut) == 8);
+#assert(align_of(drm_color_lut) == 2);
+#assert(offset_of(drm_color_lut, "red") == 0);
+#assert(offset_of(drm_color_lut, "green") == 2);
+#assert(offset_of(drm_color_lut, "blue") == 4);
+#assert(offset_of(drm_color_lut, "reserved") == 6);
+#assert(size_of(drm_color_lut32) == 16);
+#assert(align_of(drm_color_lut32) == 4);
+#assert(offset_of(drm_color_lut32, "red") == 0);
+#assert(offset_of(drm_color_lut32, "green") == 4);
+#assert(offset_of(drm_color_lut32, "blue") == 8);
+#assert(offset_of(drm_color_lut32, "reserved") == 12);
+#assert(size_of(drm_plane_size_hint) == 4);
+#assert(align_of(drm_plane_size_hint) == 2);
+#assert(offset_of(drm_plane_size_hint, "width") == 0);
+#assert(offset_of(drm_plane_size_hint, "height") == 2);
+#assert(size_of(hdr_metadata_infoframe) == 26);
+#assert(align_of(hdr_metadata_infoframe) == 2);
+#assert(offset_of(hdr_metadata_infoframe, "eotf") == 0);
+#assert(offset_of(hdr_metadata_infoframe, "metadata_type") == 1);
+#assert(offset_of(hdr_metadata_infoframe, "display_primaries") == 2);
+#assert(offset_of(hdr_metadata_infoframe, "white_point") == 14);
+#assert(offset_of(hdr_metadata_infoframe, "max_display_mastering_luminance") == 18);
+#assert(offset_of(hdr_metadata_infoframe, "min_display_mastering_luminance") == 20);
+#assert(offset_of(hdr_metadata_infoframe, "max_cll") == 22);
+#assert(offset_of(hdr_metadata_infoframe, "max_fall") == 24);
+#assert(size_of(hdr_output_metadata) == 32);
+#assert(align_of(hdr_output_metadata) == 4);
+#assert(offset_of(hdr_output_metadata, "metadata_type") == 0);
+#assert(size_of(drm_mode_crtc_page_flip) == 24);
+#assert(align_of(drm_mode_crtc_page_flip) == 8);
+#assert(offset_of(drm_mode_crtc_page_flip, "crtc_id") == 0);
+#assert(offset_of(drm_mode_crtc_page_flip, "fb_id") == 4);
+#assert(offset_of(drm_mode_crtc_page_flip, "flags") == 8);
+#assert(offset_of(drm_mode_crtc_page_flip, "reserved") == 12);
+#assert(offset_of(drm_mode_crtc_page_flip, "user_data") == 16);
+#assert(size_of(drm_mode_crtc_page_flip_target) == 24);
+#assert(align_of(drm_mode_crtc_page_flip_target) == 8);
+#assert(offset_of(drm_mode_crtc_page_flip_target, "crtc_id") == 0);
+#assert(offset_of(drm_mode_crtc_page_flip_target, "fb_id") == 4);
+#assert(offset_of(drm_mode_crtc_page_flip_target, "flags") == 8);
+#assert(offset_of(drm_mode_crtc_page_flip_target, "sequence") == 12);
+#assert(offset_of(drm_mode_crtc_page_flip_target, "user_data") == 16);
+#assert(size_of(drm_mode_create_dumb) == 32);
+#assert(align_of(drm_mode_create_dumb) == 8);
+#assert(offset_of(drm_mode_create_dumb, "height") == 0);
+#assert(offset_of(drm_mode_create_dumb, "width") == 4);
+#assert(offset_of(drm_mode_create_dumb, "bpp") == 8);
+#assert(offset_of(drm_mode_create_dumb, "flags") == 12);
+#assert(offset_of(drm_mode_create_dumb, "handle") == 16);
+#assert(offset_of(drm_mode_create_dumb, "pitch") == 20);
+#assert(offset_of(drm_mode_create_dumb, "size") == 24);
+#assert(size_of(drm_mode_map_dumb) == 16);
+#assert(align_of(drm_mode_map_dumb) == 8);
+#assert(offset_of(drm_mode_map_dumb, "handle") == 0);
+#assert(offset_of(drm_mode_map_dumb, "pad") == 4);
+#assert(offset_of(drm_mode_map_dumb, "offset") == 8);
+#assert(size_of(drm_mode_destroy_dumb) == 4);
+#assert(align_of(drm_mode_destroy_dumb) == 4);
+#assert(offset_of(drm_mode_destroy_dumb, "handle") == 0);
+#assert(size_of(drm_mode_atomic) == 56);
+#assert(align_of(drm_mode_atomic) == 8);
+#assert(offset_of(drm_mode_atomic, "flags") == 0);
+#assert(offset_of(drm_mode_atomic, "count_objs") == 4);
+#assert(offset_of(drm_mode_atomic, "objs_ptr") == 8);
+#assert(offset_of(drm_mode_atomic, "count_props_ptr") == 16);
+#assert(offset_of(drm_mode_atomic, "props_ptr") == 24);
+#assert(offset_of(drm_mode_atomic, "prop_values_ptr") == 32);
+#assert(offset_of(drm_mode_atomic, "reserved") == 40);
+#assert(offset_of(drm_mode_atomic, "user_data") == 48);
+#assert(size_of(drm_format_modifier_blob) == 24);
+#assert(align_of(drm_format_modifier_blob) == 4);
+#assert(offset_of(drm_format_modifier_blob, "version") == 0);
+#assert(offset_of(drm_format_modifier_blob, "flags") == 4);
+#assert(offset_of(drm_format_modifier_blob, "count_formats") == 8);
+#assert(offset_of(drm_format_modifier_blob, "formats_offset") == 12);
+#assert(offset_of(drm_format_modifier_blob, "count_modifiers") == 16);
+#assert(offset_of(drm_format_modifier_blob, "modifiers_offset") == 20);
+#assert(size_of(drm_format_modifier) == 24);
+#assert(align_of(drm_format_modifier) == 8);
+#assert(offset_of(drm_format_modifier, "formats") == 0);
+#assert(offset_of(drm_format_modifier, "offset") == 8);
+#assert(offset_of(drm_format_modifier, "pad") == 12);
+#assert(offset_of(drm_format_modifier, "modifier") == 16);
+#assert(size_of(drm_mode_create_blob) == 16);
+#assert(align_of(drm_mode_create_blob) == 8);
+#assert(offset_of(drm_mode_create_blob, "data") == 0);
+#assert(offset_of(drm_mode_create_blob, "length") == 8);
+#assert(offset_of(drm_mode_create_blob, "blob_id") == 12);
+#assert(size_of(drm_mode_destroy_blob) == 4);
+#assert(align_of(drm_mode_destroy_blob) == 4);
+#assert(offset_of(drm_mode_destroy_blob, "blob_id") == 0);
+#assert(size_of(drm_mode_create_lease) == 24);
+#assert(align_of(drm_mode_create_lease) == 8);
+#assert(offset_of(drm_mode_create_lease, "object_ids") == 0);
+#assert(offset_of(drm_mode_create_lease, "object_count") == 8);
+#assert(offset_of(drm_mode_create_lease, "flags") == 12);
+#assert(offset_of(drm_mode_create_lease, "lessee_id") == 16);
+#assert(offset_of(drm_mode_create_lease, "fd") == 20);
+#assert(size_of(drm_mode_list_lessees) == 16);
+#assert(align_of(drm_mode_list_lessees) == 8);
+#assert(offset_of(drm_mode_list_lessees, "count_lessees") == 0);
+#assert(offset_of(drm_mode_list_lessees, "pad") == 4);
+#assert(offset_of(drm_mode_list_lessees, "lessees_ptr") == 8);
+#assert(size_of(drm_mode_get_lease) == 16);
+#assert(align_of(drm_mode_get_lease) == 8);
+#assert(offset_of(drm_mode_get_lease, "count_objects") == 0);
+#assert(offset_of(drm_mode_get_lease, "pad") == 4);
+#assert(offset_of(drm_mode_get_lease, "objects_ptr") == 8);
+#assert(size_of(drm_mode_revoke_lease) == 4);
+#assert(align_of(drm_mode_revoke_lease) == 4);
+#assert(offset_of(drm_mode_revoke_lease, "lessee_id") == 0);
+#assert(size_of(drm_mode_rect) == 16);
+#assert(align_of(drm_mode_rect) == 4);
+#assert(offset_of(drm_mode_rect, "x1") == 0);
+#assert(offset_of(drm_mode_rect, "y1") == 4);
+#assert(offset_of(drm_mode_rect, "x2") == 8);
+#assert(offset_of(drm_mode_rect, "y2") == 12);
+#assert(size_of(drm_mode_closefb) == 8);
+#assert(align_of(drm_mode_closefb) == 4);
+#assert(offset_of(drm_mode_closefb, "fb_id") == 0);
+#assert(offset_of(drm_mode_closefb, "pad") == 4);
+#assert(size_of(drm_event) == 8);
+#assert(align_of(drm_event) == 4);
+#assert(offset_of(drm_event, "type") == 0);
+#assert(offset_of(drm_event, "length") == 4);
+#assert(size_of(drm_event_vblank) == 32);
+#assert(align_of(drm_event_vblank) == 8);
+#assert(offset_of(drm_event_vblank, "base") == 0);
+#assert(offset_of(drm_event_vblank, "user_data") == 8);
+#assert(offset_of(drm_event_vblank, "tv_sec") == 16);
+#assert(offset_of(drm_event_vblank, "tv_usec") == 20);
+#assert(offset_of(drm_event_vblank, "sequence") == 24);
+#assert(offset_of(drm_event_vblank, "crtc_id") == 28);
+#assert(size_of(drm_event_crtc_sequence) == 32);
+#assert(align_of(drm_event_crtc_sequence) == 8);
+#assert(offset_of(drm_event_crtc_sequence, "base") == 0);
+#assert(offset_of(drm_event_crtc_sequence, "user_data") == 8);
+#assert(offset_of(drm_event_crtc_sequence, "time_ns") == 16);
+#assert(offset_of(drm_event_crtc_sequence, "sequence") == 24);
+#assert(size_of(_drmModeRes) == 80);
+#assert(align_of(_drmModeRes) == 8);
+#assert(offset_of(_drmModeRes, "count_fbs") == 0);
+#assert(offset_of(_drmModeRes, "fbs") == 8);
+#assert(offset_of(_drmModeRes, "count_crtcs") == 16);
+#assert(offset_of(_drmModeRes, "crtcs") == 24);
+#assert(offset_of(_drmModeRes, "count_connectors") == 32);
+#assert(offset_of(_drmModeRes, "connectors") == 40);
+#assert(offset_of(_drmModeRes, "count_encoders") == 48);
+#assert(offset_of(_drmModeRes, "encoders") == 56);
+#assert(offset_of(_drmModeRes, "min_width") == 64);
+#assert(offset_of(_drmModeRes, "max_width") == 68);
+#assert(offset_of(_drmModeRes, "min_height") == 72);
+#assert(offset_of(_drmModeRes, "max_height") == 76);
+#assert(size_of(_drmModeFB) == 28);
+#assert(align_of(_drmModeFB) == 4);
+#assert(offset_of(_drmModeFB, "fb_id") == 0);
+#assert(offset_of(_drmModeFB, "width") == 4);
+#assert(offset_of(_drmModeFB, "height") == 8);
+#assert(offset_of(_drmModeFB, "pitch") == 12);
+#assert(offset_of(_drmModeFB, "bpp") == 16);
+#assert(offset_of(_drmModeFB, "depth") == 20);
+#assert(offset_of(_drmModeFB, "handle") == 24);
+#assert(size_of(_drmModeFB2) == 80);
+#assert(align_of(_drmModeFB2) == 8);
+#assert(offset_of(_drmModeFB2, "fb_id") == 0);
+#assert(offset_of(_drmModeFB2, "width") == 4);
+#assert(offset_of(_drmModeFB2, "height") == 8);
+#assert(offset_of(_drmModeFB2, "pixel_format") == 12);
+#assert(offset_of(_drmModeFB2, "modifier") == 16);
+#assert(offset_of(_drmModeFB2, "flags") == 24);
+#assert(offset_of(_drmModeFB2, "handles") == 28);
+#assert(offset_of(_drmModeFB2, "pitches") == 44);
+#assert(offset_of(_drmModeFB2, "offsets") == 60);
+#assert(size_of(_drmModePropertyBlob) == 16);
+#assert(align_of(_drmModePropertyBlob) == 8);
+#assert(offset_of(_drmModePropertyBlob, "id") == 0);
+#assert(offset_of(_drmModePropertyBlob, "length") == 4);
+#assert(offset_of(_drmModePropertyBlob, "data") == 8);
+#assert(size_of(_drmModeProperty) == 88);
+#assert(align_of(_drmModeProperty) == 8);
+#assert(offset_of(_drmModeProperty, "prop_id") == 0);
+#assert(offset_of(_drmModeProperty, "flags") == 4);
+#assert(offset_of(_drmModeProperty, "name") == 8);
+#assert(offset_of(_drmModeProperty, "count_values") == 40);
+#assert(offset_of(_drmModeProperty, "values") == 48);
+#assert(offset_of(_drmModeProperty, "count_enums") == 56);
+#assert(offset_of(_drmModeProperty, "enums") == 64);
+#assert(offset_of(_drmModeProperty, "count_blobs") == 72);
+#assert(offset_of(_drmModeProperty, "blob_ids") == 80);
+#assert(size_of(_drmModeCrtc) == 100);
+#assert(align_of(_drmModeCrtc) == 4);
+#assert(offset_of(_drmModeCrtc, "crtc_id") == 0);
+#assert(offset_of(_drmModeCrtc, "buffer_id") == 4);
+#assert(offset_of(_drmModeCrtc, "x") == 8);
+#assert(offset_of(_drmModeCrtc, "y") == 12);
+#assert(offset_of(_drmModeCrtc, "width") == 16);
+#assert(offset_of(_drmModeCrtc, "height") == 20);
+#assert(offset_of(_drmModeCrtc, "mode_valid") == 24);
+#assert(offset_of(_drmModeCrtc, "mode") == 28);
+#assert(offset_of(_drmModeCrtc, "gamma_size") == 96);
+#assert(size_of(_drmModeEncoder) == 20);
+#assert(align_of(_drmModeEncoder) == 4);
+#assert(offset_of(_drmModeEncoder, "encoder_id") == 0);
+#assert(offset_of(_drmModeEncoder, "encoder_type") == 4);
+#assert(offset_of(_drmModeEncoder, "crtc_id") == 8);
+#assert(offset_of(_drmModeEncoder, "possible_crtcs") == 12);
+#assert(offset_of(_drmModeEncoder, "possible_clones") == 16);
+#assert(size_of(_drmModeConnector) == 88);
+#assert(align_of(_drmModeConnector) == 8);
+#assert(offset_of(_drmModeConnector, "connector_id") == 0);
+#assert(offset_of(_drmModeConnector, "encoder_id") == 4);
+#assert(offset_of(_drmModeConnector, "connector_type") == 8);
+#assert(offset_of(_drmModeConnector, "connector_type_id") == 12);
+#assert(offset_of(_drmModeConnector, "connection") == 16);
+#assert(offset_of(_drmModeConnector, "mmWidth") == 20);
+#assert(offset_of(_drmModeConnector, "mmHeight") == 24);
+#assert(offset_of(_drmModeConnector, "subpixel") == 28);
+#assert(offset_of(_drmModeConnector, "count_modes") == 32);
+#assert(offset_of(_drmModeConnector, "modes") == 40);
+#assert(offset_of(_drmModeConnector, "count_props") == 48);
+#assert(offset_of(_drmModeConnector, "props") == 56);
+#assert(offset_of(_drmModeConnector, "prop_values") == 64);
+#assert(offset_of(_drmModeConnector, "count_encoders") == 72);
+#assert(offset_of(_drmModeConnector, "encoders") == 80);
+#assert(size_of(_drmModeObjectProperties) == 24);
+#assert(align_of(_drmModeObjectProperties) == 8);
+#assert(offset_of(_drmModeObjectProperties, "count_props") == 0);
+#assert(offset_of(_drmModeObjectProperties, "props") == 8);
+#assert(offset_of(_drmModeObjectProperties, "prop_values") == 16);
+#assert(size_of(_drmModeFormatModifierIterator) == 24);
+#assert(align_of(_drmModeFormatModifierIterator) == 8);
+#assert(offset_of(_drmModeFormatModifierIterator, "fmt_idx") == 0);
+#assert(offset_of(_drmModeFormatModifierIterator, "mod_idx") == 4);
+#assert(offset_of(_drmModeFormatModifierIterator, "fmt") == 8);
+#assert(offset_of(_drmModeFormatModifierIterator, "mod") == 16);
+#assert(size_of(_drmModePlane) == 56);
+#assert(align_of(_drmModePlane) == 8);
+#assert(offset_of(_drmModePlane, "count_formats") == 0);
+#assert(offset_of(_drmModePlane, "formats") == 8);
+#assert(offset_of(_drmModePlane, "plane_id") == 16);
+#assert(offset_of(_drmModePlane, "crtc_id") == 20);
+#assert(offset_of(_drmModePlane, "fb_id") == 24);
+#assert(offset_of(_drmModePlane, "crtc_x") == 28);
+#assert(offset_of(_drmModePlane, "crtc_y") == 32);
+#assert(offset_of(_drmModePlane, "x") == 36);
+#assert(offset_of(_drmModePlane, "y") == 40);
+#assert(offset_of(_drmModePlane, "possible_crtcs") == 44);
+#assert(offset_of(_drmModePlane, "gamma_size") == 48);
+#assert(size_of(_drmModePlaneRes) == 16);
+#assert(align_of(_drmModePlaneRes) == 8);
+#assert(offset_of(_drmModePlaneRes, "count_planes") == 0);
+#assert(offset_of(_drmModePlaneRes, "planes") == 8);
+#assert(size_of(drmModeLesseeList) == 4);
+#assert(align_of(drmModeLesseeList) == 4);
+#assert(offset_of(drmModeLesseeList, "count") == 0);
+#assert(offset_of(drmModeLesseeList, "lessees") == 4);
+#assert(size_of(drmModeObjectList) == 4);
+#assert(align_of(drmModeObjectList) == 4);
+#assert(offset_of(drmModeObjectList, "count") == 0);
+#assert(offset_of(drmModeObjectList, "objects") == 4);
 #assert(size_of(libinput_interface) == 16);
 #assert(align_of(libinput_interface) == 8);
 #assert(offset_of(libinput_interface, "open_restricted") == 0);

@@ -1,6 +1,8 @@
 WLROOTS_HEADERS :: string.[
     "wlr/backend.h",
     "wlr/backend/session.h",
+    "wlr/backend/drm.h",
+    "xf86drmMode.h",
     "wlr/backend/libinput.h",
     "wlr/render/allocator.h",
     "wlr/render/drm_syncobj.h",
