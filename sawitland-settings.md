@@ -1,7 +1,5 @@
 # sawitland settings
 
-The agreed shape:
-
     (set KIND [selector] :key value ...)
     (get KIND [selector] [:key])
 

@@ -85,6 +85,7 @@ WLROOTS_HEADERS :: string.[
 SYSTEM_HEADERS :: string.[
     "wayland-server-core.h",
     "wayland-server-protocol.h",
+    "wayland-util.h",
     "xkbcommon/xkbcommon.h",
     "xkbcommon/xkbcommon-keysyms.h",
     "linux/input-event-codes.h",
