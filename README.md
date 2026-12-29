@@ -1,170 +1,258 @@
+![sawitland](logo.png)
+
 # sawitland
 
-A small tiling Wayland compositor in Jai on wlroots 0.20.
+A small tiling Wayland compositor written in Jai on wlroots 0.20, configured in JL (a small Lisp) with live IPC via `mandor-jaluk`.
 
-    jacket jaic first.jai              # build against the system wlroots-0.20
-    jacket jaic first.jai - release    # optimized
-    jacket jaic first.jai - bindings   # regenerate the wlroots bindings
-    jacket jaic first.jai - vendor     # clone and build wlroots into third_party/ first
-    jacket jaic first.jai - install    # into ~/.local, or add prefix=DIR
-    ./build/sawitland -s foot
+## Contents
 
-`install` puts `sawitland` and `mandor-jaluk` in `DIR/bin`. With a wlroots from `vendor` (add `vendor`
-to the same command, or build it first) its libraries go to `DIR/lib/sawitland`, and `sawitland` finds
-them relative to itself, so no `ldconfig` or `LD_LIBRARY_PATH`. For a prefix only root can
-write, stage it first: `... - install prefix=build/stage`, then
-`sudo cp -R --remove-destination build/stage/. /usr/local/`.
+- [Build & Install](#build--install)
+- [Configuration](#configuration)
+- [IPC & Queries](#ipc--queries)
+- [Settings Reference](#settings-reference)
+  - [`:wm`](#wm)
+  - [`:output`](#output)
+  - [`:input`](#input)
+  - [`:window`](#window)
+- [FAQ](#faq)
+- [Acknowledgements](#acknowledgements)
 
-Needs: wlroots 0.20 (or `vendor`), wayland, wayland-protocols, libxkbcommon, pixman,
-pkg-config and libclang (for the bindings). `vendor` also needs git, meson, ninja and
-wlroots' own build dependencies. Pass `vendor` again on each rebuild.
+## Build & Install
 
-Xwayland needs a wlroots built with it (`WLR_HAS_XWAYLAND 1` in `wlr/config.h`). For `vendor` that
-takes xwayland and the xcb, xcb-composite, xcb-ewmh, xcb-icccm, xcb-render, xcb-res and
-xcb-xfixes development packages.
+### Dependencies
 
-## Config
+- **Core:** `wlroots 0.20` (or use `vendor`), `wayland`, `wayland-protocols`, `libxkbcommon`, `pixman`, `pkg-config`, and `libclang` (for bindings generation)
+- **Vendor builds (`vendor`):** `git`, `meson`, `ninja`, and wlroots' own build dependencies
+- **Xwayland:** a wlroots build with `WLR_HAS_XWAYLAND 1` in `wlr/config.h` (for `vendor`: `xwayland`, `xcb`, `xcb-composite`, `xcb-ewmh`, `xcb-icccm`, `xcb-render`, `xcb-res`, and `xcb-xfixes` dev packages)
 
-`~/.config/sawitland/config.jlisp` (or `$XDG_CONFIG_HOME/sawitland/config.jlisp`, or `-c file`) is JL, a
-small lisp. Start from `config.jlisp`. Saving it, or a file it `require`s, applies it;
-with a mistake in it the old settings stay and the error is logged.
+### Commands
 
-- `(set KIND selector :key value ...)` changes settings and `(get KIND selector :key)` reads them,
-  see [Settings](#settings)
-- `(bind "Mod+x" :action arg)`, `(mouse "Mod+Left" :move)`, `(scroll "Mod+Up" ...)`,
-  `(unbind "Mod+x")`, `(unbind-all)`, and `(bind-locked ...)` for spawns and `dpms` that work on the lock screen
-- `(require "other.jlisp")`, relative to the file it is in
-- `(exec "cmd")` runs a shell command at startup and on every reload, `(exec-once "cmd")`
-  only the first time sawitland sees that command. Both run after the whole file has loaded, so a
-  file with a mistake runs nothing. What they start is not killed when sawitland quits.
+```sh
+jaic first.jai              # build against the system wlroots-0.20
+jaic first.jai - release    # optimized build
+jaic first.jai - bindings   # regenerate wlroots bindings
+jaic first.jai - vendor     # clone and build wlroots into third_party/ first
+jaic first.jai - install    # install into ~/.local (or add prefix=DIR)
+./build/sawitland -s foot
 
-Actions: spawn quit close focus-next move-in-stack zoom master-factor master-count layout
-toggle-floating toggle-fullscreen toggle-sticky toggle-shortcuts-inhibit view view-step view-occupied tag toggle-view toggle-tag focus-output
-move-to-output, dpms, and for the mouse move resize.
+```
 
-`(dpms "off")`, `"on"` or `"toggle"` powers all monitors, `(dpms "off" "HDMI-A-1")` one of them.
-Windows stay where they are. Input does not wake a monitor, so give it a key or let an idle
-daemon do it:
+### Installing
 
-    (bind "Mod+Shift+o" :dpms "toggle")
+`install` places `sawitland` and `mandor-jaluk` into `DIR/bin`.
 
-    swayidle -w timeout 300 "mandor-jaluk '(dpms \"off\")'" resume "mandor-jaluk '(dpms \"on\")'"
+* With a `vendor` wlroots build (pass `vendor` to the same command, or build it first), its libraries are installed to `DIR/lib/sawitland`. `sawitland` resolves them relative to itself, so neither `ldconfig` nor `LD_LIBRARY_PATH` is needed. Pass `vendor` again on each rebuild.
+* For a root-owned prefix, stage first and copy:
 
-## IPC
+```sh
+jaic first.jai - install prefix=build/stage
+sudo cp -R --remove-destination build/stage/. /usr/local/
 
-sawitland listens on `$SAWITLAND_SOCKET` and runs the JL it is sent. `build/mandor-jaluk` sends it and
-prints the value of the last expression:
+```
 
-    mandor-jaluk '(view 3)'
-    mandor-jaluk "(set :wm :gap 0) (get :wm :gap)"
-    mandor-jaluk < script.jlisp
+## Configuration
 
-It exits 1 if the code failed, and 2 if there was no sawitland to send it to. Any other client
-works too: send the code, close the writing side, and read the reply.
+Config lives at `~/.config/sawitland/config.jlisp` (or `$XDG_CONFIG_HOME/sawitland/config.jlisp`, or `-c file`) and is written in JL. Start from the repo's `config.jlisp`.
 
-- Actions take what `bind` does: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, ... They are
-  refused while the session is locked, except `dpms`.
-- `set`, `get`, `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll` and `gesture`
-  work as in `config.jlisp`, on what is running.
-- Changes made over the socket last until the config is reloaded, by saving a file or `(reload)`.
+Saving the config file—or any file it `require`s—reloads it live. If there is an error, the previous settings remain active and the error is logged.
 
-## Settings
+### Core Forms
 
-    (set KIND [selector] :key value ...)
-    (get KIND [selector] [:key])
+* `(set KIND selector :key value ...)` — update settings (see [Settings Reference](#settings-reference))
+* `(get KIND selector :key)` — read settings
+* `(bind "Mod+x" :action arg)` — keyboard bindings
+* `(bind-locked ...)` — bindings that work on the lock screen (spawns and `dpms`)
+* `(mouse "Mod+Left" :move)` / `(scroll "Mod+Up" ...)` — pointer bindings
+* `(unbind "Mod+x")` / `(unbind-all)` — remove bindings
+* `(require "other.jlisp")` — load another file relative to the current one
+* `(exec "cmd")` — run a shell command at startup and on every reload
+* `(exec-once "cmd")` — run a shell command only the first time sawitland sees it
 
-| kind | selector | what |
-|---|---|---|
+Both `exec` and `exec-once` run only after the entire file loads cleanly. Spawned processes are not killed when sawitland exits.
+
+### Actions
+
+| Category | Actions |
+| --- | --- |
+| Session | `spawn`, `quit`, `dpms` |
+| Window | `close`, `focus-next`, `move-in-stack`, `zoom`, `toggle-floating`, `toggle-fullscreen`, `toggle-sticky`, `toggle-shortcuts-inhibit` |
+| Layout | `master-factor`, `master-count`, `layout` |
+| Tags | `view`, `view-step`, `view-occupied`, `tag`, `toggle-view`, `toggle-tag` |
+| Outputs | `focus-output`, `move-to-output` |
+| Mouse | `move`, `resize` |
+
+### DPMS
+
+`(dpms "off")`, `"on"`, or `"toggle"` powers all monitors; pass an output name such as `(dpms "off" "HDMI-A-1")` to target one. Windows remain where they are. Input does not wake a powered-off monitor, so bind a key or wire up an idle daemon:
+
+```lisp
+(bind "Mod+Shift+o" :dpms "toggle")
+
+```
+
+```sh
+xidle -w \
+  timeout 300 "mandor-jaluk '(dpms \"off\")'" \
+  resume "mandor-jaluk '(dpms \"on\")'"
+
+```
+
+## IPC & Queries
+
+`sawitland` listens on `$SAWITLAND_SOCKET` and evaluates incoming JL. `mandor-jaluk` sends code and prints the result of the last expression:
+
+```sh
+mandor-jaluk '(view 3)'
+mandor-jaluk '(set :wm :gap 0) (get :wm :gap)'
+mandor-jaluk < script.jlisp
+
+```
+
+Exit codes: `1` on evaluation error, `2` if no running `sawitland` was found. Any other client can talk to the socket directly: write the code, half-close the write side, and read the reply.
+
+* Actions work as in `bind`: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, etc. (Refused while locked, except `dpms`.)
+* `set`, `get`, `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, and `gesture` all work live until the next reload (saving a file or `(reload)`).
+* A single interpreter serves all clients, so definitions persist until `sawitland` exits. Runaway requests, strings over 1 MB, or total string memory over 16 MB fail.
+
+### Query Forms
+
+Queries return `(key value ...)` or a list of them. `(field list :key)` extracts a field; `nil` means off or absent.
+
+| Query | Returns |
+| --- | --- |
+| `(session)` | lock state, displays, socket, focus, cursor, keyboard layouts |
+| `(outputs)` | identity, geometry, modes, scale, color, mirroring, tags, layout |
+| `(tags)` | per monitor and tag: id, output, active, focused, occupied, urgent, windows |
+| `(views)` | identity, X11/xdg, process, tags, state, geometry |
+| `(focused)` | the currently focused view (same shape as `(views)`) |
+| `(layers)` | bars, wallpapers, launchers |
+| `(inputs)` | keyboards, pointers, touchscreens, and tablets with their settings |
+| `(binds)` `(mouse-binds)` `(scroll-binds)` `(gestures)` | active bindings |
+| `(rules)` | only what was explicitly set, shaped like the `set` calls |
+
+`(outputs)`, `(views)`, and `(tags)` accept filters. A string matches a monitor name, `"focused"` targets the focused monitor, and `""` targets all monitors:
+
+```sh
+mandor-jaluk '(tags "eDP-1")'
+mandor-jaluk '(tags "focused" :active :occupied)'   # tags that are either
+mandor-jaluk '(tags :merged :occupied)'             # one entry per tag across monitors
+mandor-jaluk '(views "focused" 3)'                  # windows with tag 3 on focused monitor
+mandor-jaluk '(views :visible)'
+
+```
+
+Use `-j` (`--json`) for JSON output and `--subscribe` to stream updates only when values change (ideal for bars):
+
+```sh
+mandor-jaluk -j --subscribe tags '(tags :merged :active :occupied)'
+
+```
+
+Built-in scripting helpers: `map`, `filter`, `find`, `each`, `count`, `has`, `join`, `reverse`, and `field`.
+
+```sh
+mandor-jaluk '(map (views) (fn (v) (field v :title)))'
+
+```
+
+The complete set of query keys is defined in `src/ipc_query.jai`.
+
+## Settings Reference
+
+```lisp
+(set KIND [selector] :key value ...)
+(get KIND [selector] [:key])
+
+```
+
+| Kind | Selector | Scope |
+| --- | --- | --- |
 | `:wm` | none | look and behaviour |
 | `:output` | `:name` | monitors |
 | `:input` | `:type` or `:name` | keyboards, pointers, touchscreens, tablets |
 | `:window` | `:app-id`, `:title` | windows, from when they open |
 
-Without a selector it is all of that kind. What is set for one selector adds to what was set
-before, key by key, and the narrower selector wins: all, then `:type`, then `:name`. A wrong key
-or value is an error and changes nothing. Yes/no keys take `t` or `nil`; for the other keys of
-`:output`, `:input` and `:window`, `nil` takes back what was set for that selector.
+Omitting a selector applies to all items of that kind. Selector rules merge key-by-key, and narrower selectors win: all → `:type` → `:name`. Invalid keys or values error without changing state. Booleans take `t` or `nil`; for `:output`, `:input`, and `:window`, setting other keys to `nil` removes that selector's override.
 
-    mandor-jaluk "(get :wm :gap)"                              # 6
-    mandor-jaluk "(set :wm :gap (+ (get :wm :gap) 2))"
-    mandor-jaluk "(set :wm :sloppy-focus (not (get :wm :sloppy-focus)))"
-    mandor-jaluk "(set :output :name \"eDP-1\" :scale 1.5)"
-    mandor-jaluk "(get :output :name \"eDP-1\" :scale)"        # 1.5
-    mandor-jaluk "(set :input :type \"touchpad\" :accel-speed 0.3)"
-    mandor-jaluk "(get :input :type \"touchpad\")"             # every key of it
-    mandor-jaluk "(rules)"                                     # what was set, per selector
+`get` returns the effective value (defaults included). `:window` has no defaults, so unset keys return `nil` (as do `:position` and `:mode` when left to the monitor).
 
-`get` gives what the selector comes to, defaults included. `:window` has no defaults, so what
-was not set is `nil`, as is a `:position` or `:mode` left to the monitor. `(rules)`, or
-`(rules :output)`, `(rules :input)`, `(rules :window)`, lists only what was set, each entry
-shaped like the `set` that says it. `(outputs)` and `(inputs)` show what the hardware is doing.
+```sh
+mandor-jaluk '(get :wm :gap)'                                  # 6
+mandor-jaluk '(set :wm :gap (+ (get :wm :gap) 2))'
+mandor-jaluk '(set :wm :sloppy-focus (not (get :wm :sloppy-focus)))'
+mandor-jaluk '(set :output :name "eDP-1" :scale 1.5)'
+mandor-jaluk '(get :output :name "eDP-1" :scale)'              # 1.5
+mandor-jaluk '(set :input :type "touchpad" :accel-speed 0.3)'
+mandor-jaluk '(get :input :type "touchpad")'
+mandor-jaluk '(rules)'
+
+```
 
 ### `:wm`
 
-| key | takes | default | |
-|---|---|---|---|
-| `mod` | `"alt"` `"super"` `"ctrl"` `"shift"` | `"alt"` | what `Mod` means in bindings |
-| `border-width` | 0 to 100 | 2 | |
-| `gap` | 0 to 500 | 6 | |
-| `snap` | 0 to 500 | 32 | how close a dragged window sticks to an edge |
-| `sloppy-focus` | `t` `nil` | `t` | focus follows the pointer |
-| `focus-on-activation` | `t` `nil` | `nil` | go to a window that asks for attention |
-| `allow-tearing` | `t` `nil` | `t` | for a fullscreen window that asks |
-| `tag-count` | 1 to 31 | 9 | how many tags `view-step` goes through |
-| `master-factor` | 0.1 to 0.9 | 0.55 | |
-| `master-count` | 0 to 100 | 1 | |
-| `root-color` | color | `0x1c1c21ff` | behind everything |
-| `border-normal` | color | `0x45454cff` | |
-| `border-focused` | color | `0x5c8cccff` | |
-| `border-urgent` | color | `0xcc4c4cff` | |
-| `fullscreen-color` | color | `0x000000ff` | around a fullscreen window |
-| `locked-color` | color | `0x1a1a1aff` | under the lock screen |
-| `cursor-size` | 8 to 256 | 24 | |
-| `cursor-theme` | string | `""` | `""` takes `XCURSOR_THEME` |
-| `number-keys` | read only | `t` | built in tag keys; `(unbind-all)` turns them off |
+Colors are `0xRRGGBBAA`; `set` also accepts `"RRGGBB"` and `"#RRGGBBAA"`.
 
-Colors are `0xRRGGBBAA`; `set` also takes `"RRGGBB"` and `"#RRGGBBAA"`.
+| Key | Takes | Default | Notes |
+| --- | --- | --- | --- |
+| `mod` | `"alt"` `"super"` `"ctrl"` `"shift"` | `"alt"` | what `Mod` means in bindings |
+| `border-width` | 0 to 100 | `2` |  |
+| `gap` | 0 to 500 | `6` |  |
+| `snap` | 0 to 500 | `32` | drag snap distance to edges |
+| `sloppy-focus` | `t` `nil` | `t` | focus follows pointer |
+| `focus-on-activation` | `t` `nil` | `nil` | focus windows requesting attention |
+| `allow-tearing` | `t` `nil` | `t` | for fullscreen windows that request it |
+| `tag-count` | 1 to 31 | `9` | tags cycled by `view-step` |
+| `master-factor` | 0.1 to 0.9 | `0.55` |  |
+| `master-count` | 0 to 100 | `1` |  |
+| `root-color` | color | `0x1c1c21ff` | background behind everything |
+| `border-normal` | color | `0x45454cff` |  |
+| `border-focused` | color | `0x5c8cccff` |  |
+| `border-urgent` | color | `0xcc4c4cff` |  |
+| `fullscreen-color` | color | `0x000000ff` | behind fullscreen windows |
+| `locked-color` | color | `0x1a1a1aff` | under the lock screen |
+| `cursor-size` | 8 to 256 | `24` |  |
+| `cursor-theme` | string | `""` | `""` uses `XCURSOR_THEME` |
+| `number-keys` | read-only | `t` | built-in tag keys; `(unbind-all)` disables |
 
 ### `:output`
 
-| key | takes | default | |
-|---|---|---|---|
-| `enabled` | `t` `nil` | `t` | |
-| `scale` | 0.25 to 8 | 1 | |
-| `position` | `[x y]` | automatic | |
-| `transform` | 0 90 180 270 | 0 | |
-| `flipped` | `t` `nil` | `nil` | |
-| `mode` | `"1920x1080@60"` | the preferred one | |
-| `custom-mode` | `t` `nil` | `nil` | force a `mode` the monitor does not offer |
-| `modeline` | string | none | replaces `mode` |
-| `adaptive-sync` | `t` `nil` | `nil` | VRR / FreeSync |
-| `hdr` | `t` `nil` | `nil` | needs `WLR_RENDERER=vulkan` |
-| `icc` | file path | none | needs `WLR_RENDERER=vulkan` |
-| `subpixel` | `"unknown"` `"none"` `"rgb"` `"bgr"` `"vrgb"` `"vbgr"` | `"unknown"` | |
-| `scale-filter` | `"linear"` `"nearest"` `"smart"` | `"linear"` | |
-| `mirror` | output name, `""` for none | none | |
-| `layout` | `"tile"` `"monocle"` `"floating"` | `"tile"` | |
-| `master-factor` `master-count` | as in `:wm` | the `:wm` one | |
+`:name` is the full output name, e.g. `eDP-1`.
 
-`:name` is the whole name, such as `eDP-1`.
+| Key | Takes | Default | Notes |
+| --- | --- | --- | --- |
+| `enabled` | `t` `nil` | `t` |  |
+| `scale` | 0.25 to 8 | `1` |  |
+| `position` | `[x y]` | automatic |  |
+| `transform` | 0 90 180 270 | `0` |  |
+| `flipped` | `t` `nil` | `nil` |  |
+| `mode` | `"1920x1080@60"` | preferred |  |
+| `custom-mode` | `t` `nil` | `nil` | force a `mode` not advertised |
+| `modeline` | string | none | overrides `mode` |
+| `adaptive-sync` | `t` `nil` | `nil` | VRR / FreeSync |
+| `hdr` | `t` `nil` | `nil` | requires `WLR_RENDERER=vulkan` |
+| `icc` | file path | none | requires `WLR_RENDERER=vulkan` |
+| `subpixel` | `"unknown"` `"none"` `"rgb"` `"bgr"` `"vrgb"` `"vbgr"` | `"unknown"` |  |
+| `scale-filter` | `"linear"` `"nearest"` `"smart"` | `"linear"` |  |
+| `mirror` | output name, `""` for none | none |  |
+| `layout` | `"tile"` `"monocle"` `"floating"` | `"tile"` |  |
+| `master-factor` `master-count` | as in `:wm` | `:wm` value |  |
 
 ### `:input`
 
-`:type` is `"keyboard"`, `"touchpad"`, `"mouse"`, `"tablet"` or `"touch"`. `:name` is one device's
-`name` or `identifier` from `(inputs)`.
+`:type` is `"keyboard"`, `"touchpad"`, `"mouse"`, `"tablet"`, or `"touch"`. `:name` matches a device's `name` or `identifier` from `(inputs)`.
 
-Keyboards. `""` takes `XKB_DEFAULT_LAYOUT` and friends from the environment:
+**Keyboards** (`""` inherits `XKB_DEFAULT_LAYOUT` and friends from the environment):
 
-| key | takes | default |
-|---|---|---|
+| Key | Takes | Default |
+| --- | --- | --- |
 | `xkb-rules` `xkb-model` `xkb-layout` `xkb-variant` `xkb-options` | string | `""` |
-| `repeat-rate` | 0 to 1000 per second | 35 |
-| `repeat-delay` | 1 to 10000 ms | 250 |
+| `repeat-rate` | 0 to 1000 per second | `35` |
+| `repeat-delay` | 1 to 10000 ms | `250` |
 
-Touchpads and mice:
+**Touchpads & Mice:**
 
-| key | takes | default |
-|---|---|---|
+| Key | Takes | Default |
+| --- | --- | --- |
 | `tap-to-click` `tap-and-drag` | `t` `nil` | `t` |
 | `drag-lock` | `t` `nil` | `nil` |
 | `tap-button-map` | `"lrm"` `"lmr"` | `"lrm"` |
@@ -172,114 +260,40 @@ Touchpads and mice:
 | `disable-while-typing` | `t` `nil` | `t` |
 | `left-handed` `middle-emulation` | `t` `nil` | `nil` |
 | `scroll-method` | `"none"` `"2fg"` `"edge"` `"button"` | `"2fg"` |
-| `click-method` | `"default"` `"none"` `"button-areas"` `"clickfinger"` | `"default"`, the touchpad's own |
+| `click-method` | `"default"` `"none"` `"button-areas"` `"clickfinger"` | `"default"` |
 | `send-events` | `"enabled"` `"disabled"` `"disabled-on-external-mouse"` | `"enabled"` |
 | `accel-profile` | `"adaptive"` `"flat"` | `"adaptive"` |
-| `accel-speed` | -1 to 1 | 0 |
-| `scroll-factor` | 0.1 to 10, scroll speed | 1 |
+| `accel-speed` | -1 to 1 | `0` |
+| `scroll-factor` | 0.1 to 10 | `1` |
 
-Where a pointer, touchscreen or tablet lands:
+**Mapping (pointers, touchscreens, tablets):**
 
-| key | takes | default |
-|---|---|---|
-| `map-to-output` | output name | what the device says, else all outputs |
-| `map-to-region` | `[x y width height]` in the layout, over the output | none |
-| `calibration-matrix` | `[a b c d e f]`, libinput's matrix | the device's own |
-| `map-from-region` | tablets: `[x1 y1 x2 y2]` from 0 to 1, or ending in `:mm` | all of it |
-| `tool-mode` | tablets: `"absolute"` `"relative"` (a mouse or lens tool is always relative) | `"absolute"` |
+| Key | Takes | Default |
+| --- | --- | --- |
+| `map-to-output` | output name | device default, else all outputs |
+| `map-to-region` | `[x y width height]` in layout, over output | none |
+| `calibration-matrix` | `[a b c d e f]` (libinput matrix) | device default |
+| `map-from-region` | tablets: `[x1 y1 x2 y2]` (0..1 or ending in `:mm`) | full area |
+| `tool-mode` | tablets: `"absolute"` `"relative"` | `"absolute"` |
 
 ### `:window`
 
-`:app-id` and `:title` match substrings. All that match apply, the one without a selector first,
-then in the order they were first set.
+`:app-id` and `:title` match substrings. All matching rules apply: selector-less rules first, then in the order they were first set.
 
-| key | takes | |
-|---|---|---|
-| `floating` `sticky` | `t` `nil` | |
-| `tag` | 1 to 31, or a list `[2 3]` | |
-| `output` | output name | |
+| Key | Takes | Notes |
+| --- | --- | --- |
+| `floating` `sticky` | `t` `nil` |  |
+| `tag` | 1 to 31, or `[2 3]` |  |
+| `output` | output name |  |
 | `border-width` | 0 to 100 | dialogs included |
-| `inhibit-idle` | `"none"` `"open"` `"visible"` `"focus"` `"fullscreen"` | |
+| `inhibit-idle` | `"none"` `"open"` `"visible"` `"focus"` `"fullscreen"` | app inhibitors still work |
 
-`inhibit-idle` keeps the idle timer from running: `"open"` while the window exists, `"visible"`
-while it is on screen, `"focus"` while focused, `"fullscreen"` while fullscreen and on screen.
-Inhibitors that applications ask for themselves still work.
-
-### Queries
-
-Queries answer with `(key value ...)`, or a list of those; `(field list :key)` picks one
-value, and `nil` means off or not there:
-
-    (session)        lock, displays, socket, focus, cursor, keyboard layouts
-    (outputs)        identity, geometry, modes, scale, color, mirroring, tags, layout
-    (tags)           per monitor and tag: id, output, active, focused, occupied, urgent, windows
-    (views)          identity, X11 or xdg, process, tags, state, geometry
-    (focused)        the focused view, as in (views)
-    (layers)         bars, wallpapers, launchers
-    (inputs)         real keyboards, pointers, touchscreens and tablets, with their settings
-    (binds) (mouse-binds) (scroll-binds) (gestures)
-    (rules)
-
-`(outputs)`, `(views)` and `(tags)` can be narrowed. A string names a monitor, `"focused"` the
-focused one and `""` all of them:
-
-    mandor-jaluk "(tags \"eDP-1\")"
-    mandor-jaluk "(tags \"focused\" :active :occupied)"   # tags that are either
-    mandor-jaluk "(tags :merged :occupied)"                # one entry per tag over all monitors
-    mandor-jaluk "(views \"focused\" 3)"                   # windows with tag 3 there
-    mandor-jaluk "(views :visible)"
-
-`-j` (`--json`) gives the value as JSON, and with `--subscribe` it is printed again only when
-it changes. That is all a bar needs:
-
-    mandor-jaluk -j --subscribe tags "(tags :merged :active :occupied)"
-
-For scripts there are `map`, `filter`, `find`, `each`, `count`, `has`, `join`, `reverse` and
-`field`:
-
-    mandor-jaluk "(map (views) (fn (v) (field v :title)))"
-
-The full set of keys is in `src/ipc_query.jai`.
-
-One interpreter serves every client, so definitions stay until sawitland exits. A request that runs too long
-fails, as does a string over 1 MB or more than 16 MB of them.
-
-## Layout
-
-    first.jai             metaprogram: protocol headers, bindings, build
-    modules/Wlroots/      header list, generated bindings, wl_listener helper
-    modules/Tiling/       layout math, no Wayland in it
-    src/config.jai        settings and their defaults
-    src/config_lisp.jai   config.jlisp to settings
-    src/config_watch.jai  inotify
-    src/config_reload.jai applies a changed config
-    src/ipc.jai           the socket
-    src/ipc_query.jai     what can be asked over it
-    tools/eval.jai        mandor-jaluk, the client
-    src/server.jai        startup, globals, shutdown
-    src/output.jai        monitors and frames
-    src/view.jai          windows and decorations
-    src/client.jai        where Wayland and X11 windows differ
-    src/xwayland.jai      X11 windows
-    src/popup.jai         xdg popups
-    src/layer_shell.jai   bars, wallpaper, launchers
-    src/focus.jai         keyboard focus
-    src/arrange.jai       which view goes where
-    src/transaction.jai   apply a relayout once clients have redrawn
-    src/keyboard.jai      keyboard input and binding dispatch
-    src/ime.jai           input method relay (fcitx5, ibus)
-    src/lock.jai          session lock
-    src/idle.jai          idle notify and inhibit
-    src/output_management.jai  wlr-randr and kanshi
-    src/protocols.jai     urgency, cursor shape, virtual pointer, toplevel list
-    src/pointer.jai       cursor, hit testing, move and resize
-    src/actions.jai       what the key bindings do
-    src/status.jai        status lines for bars
+`inhibit-idle` suppresses the idle timer while the window exists (`"open"`), is on screen (`"visible"`), is focused (`"focus"`), or is fullscreen and on screen (`"fullscreen"`).
 
 ## FAQ
 
-- **Blur / rounded corners / animations?** Ya ndak tahu, kok tanya saya.
+* **Blur / rounded corners / animations?** Ya ndak tahu, kok tanya saya.
 
-## Statement
+## Acknowledgements
 
-Thanks for dwl and sway for the reference implementation.
+Thanks to [dwl](https://codeberg.org/dwl/dwl) and [sway](https://github.com/swaywm/sway) for the reference implementations.
