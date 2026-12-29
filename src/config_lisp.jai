@@ -601,7 +601,11 @@ native_bind_locked :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     mods, key := combo(jl, jl_next_arg(jl, *args));
     action, argument := parse_action(jl, c, *args, false);
     sym := key_symbol(jl, key);
-    if !jl.failed && action != spawn_action && action != dpms  jl_fail(jl, "bind-locked only takes 'spawn or 'dpms");
+    #if COMPUTER_USE {
+        if !jl.failed && action != spawn_action && action != dpms && action != cu_kill_action  jl_fail(jl, "bind-locked only takes 'spawn, 'dpms or 'computer-use-kill");
+    } else {
+        if !jl.failed && action != spawn_action && action != dpms  jl_fail(jl, "bind-locked only takes 'spawn or 'dpms");
+    }
     if jl.failed  return jl_nil(jl);
 
     remove_key(c, mods, sym);
@@ -708,6 +712,12 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
         if it.name != name  continue;
         if it.for_mouse && !for_mouse  jl_fail(jl, "'%' only works with (mouse ...)", name);
         action, kind = it.action, it.kind;
+    }
+    #if COMPUTER_USE {
+        if !action && name == "computer-use-kill" {
+            action = cu_kill_action;
+            kind   = .NONE;
+        }
     }
     if !action {
         jl_fail(jl, "unknown action '%'", name);

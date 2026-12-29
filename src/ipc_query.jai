@@ -805,6 +805,9 @@ describe_bind :: (jl: *Jl, mods: u32, key: string, action: (argument: Argument),
         break;
     }
 
+    #if COMPUTER_USE {
+        if jl_is_nil(name) && action == cu_kill_action  name = jl_string(jl, "computer-use-kill");
+    }
     p := plist(jl);
     put(*p, "keys",     jl_string(jl, join(..keys, separator = "+",, temp)));
     put(*p, "action",   name);

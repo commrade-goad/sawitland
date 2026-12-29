@@ -87,6 +87,12 @@ ipc_forward :: (jl: *Jl, name: string, args: *Jl_Object) -> *Jl_Object {
     return vm_forward(jl, args, jl_symbol(jl, name));
 }
 
+ipc_shutting_down :: () -> bool {
+    Ipc_Thread.lock(*queue_mutex);
+    defer Ipc_Thread.unlock(*queue_mutex);
+    return shutting_down;
+}
+
 #scope_file
 
 Client :: struct {
