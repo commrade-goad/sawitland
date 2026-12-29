@@ -13,7 +13,7 @@ Mirror :: struct {
     commit: Listener;
 }
 
-// Brings every output in line with the monitor rules and with what is connected.
+// Brings every output in line with its settings and with what is connected.
 update_mirrors :: () {
     for server.outputs {
         if it.mirror.source && it.mirror.source != wanted_source(it)  stop_mirroring(it, true);
@@ -21,6 +21,8 @@ update_mirrors :: () {
     // Includes the ones whose source has just gone.
     for server.outputs {
         if it.mirror.source || output_is_off(to_string(it.wlr.name))  continue;
+        _, settings := output_settings(*config, to_string(it.wlr.name));
+        if !settings.enabled  continue;
         if !wlr_output_layout_get(server.output_layout, it.wlr)  add_to_layout(it);
     }
     for server.outputs {
@@ -147,10 +149,10 @@ wanted_source :: (output: *Output) -> *Output {
     return null;
 }
 
-// A rule for every monitor that mirrors one of them leaves that one alone.
+// A setting for every output that mirrors one of them leaves that one alone.
 configured_source :: (output: *Output) -> string {
-    _, rule := monitor_rule(*config, output.wlr);
-    if rule.mirror == to_string(output.wlr.name)  return "";
+    _, rule := output_settings(*config, to_string(output.wlr.name));
+    if !rule.enabled || rule.mirror == to_string(output.wlr.name)  return "";
     return rule.mirror;
 }
 

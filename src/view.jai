@@ -1,13 +1,18 @@
-Rule :: struct {
+// What (set :window ...) said for one selector. Only the keys in `given` count.
+Window_Rule :: struct {
     app_id:   string;
     title:    string;
-    tags:     u32;       // 0 keeps the tags on screen.
+    given:    Window_Keys;
+    tags:     u32;
     floating: bool;
-    sticky:   bool;      // Shown on every tag of its output.
-    output:   int = -1;  // Index into server.outputs.
+    sticky:   bool;    // Shown on every tag of its output.
+    output:   string;
     inhibit_idle: Inhibit_Idle;
-    border_width: s32 = -1;  // -1 takes the setting.
+    border_width: s32;
 }
+
+// In the order of WINDOW_KEYS.
+Window_Keys :: enum_flags u32 { FLOATING; STICKY; TAG; OUTPUT; BORDER_WIDTH; INHIBIT_IDLE; }
 
 // sway's inhibit_idle. UNSET leaves what an earlier rule said.
 Inhibit_Idle :: enum { UNSET; NONE; OPEN; VISIBLE; FOCUS; FULLSCREEN; }
@@ -195,10 +200,8 @@ on_view_map :: (view: *View, _: *void) {
 
 // Unlike the other rules these reach dialogs too, which is where an unwanted border shows.
 apply_border_rules :: (view: *View) {
-    view.border_width = -1;
-    for config.rules {
-        if it.border_width >= 0 && rule_matches(it, view)  view.border_width = it.border_width;
-    }
+    rule := window_settings(view);
+    view.border_width = ifx rule.given & .BORDER_WIDTH then rule.border_width else -1;
 }
 
 // What the window has outside fullscreen.
@@ -211,22 +214,37 @@ view_border :: (view: *View) -> s32 {
     return ifx view.fullscreen then 0 else border_width_of(view);
 }
 
-apply_rules :: (view: *View) {
-    tags: u32;
-    view.inhibit_idle = .UNSET;
-
-    for config.rules {
+// Every matching rule, a later one winning over an earlier one key by key.
+window_settings :: (view: *View) -> Window_Rule {
+    result: Window_Rule;
+    for config.windows {
         if !rule_matches(it, view)  continue;
-
-        view.floating ||= it.floating;
-        view.sticky   ||= it.sticky;
-        tags |= it.tags;
-        if it.inhibit_idle  view.inhibit_idle = it.inhibit_idle;
-        if it.output >= 0 && it.output < server.outputs.count && !server.outputs[it.output].mirror.source {
-            view_set_output(view, server.outputs[it.output]);
-        }
+        result.given |= it.given;
+        if it.given & .FLOATING      result.floating     = it.floating;
+        if it.given & .STICKY        result.sticky       = it.sticky;
+        if it.given & .TAG           result.tags         = it.tags;
+        if it.given & .OUTPUT        result.output       = it.output;
+        if it.given & .BORDER_WIDTH  result.border_width = it.border_width;
+        if it.given & .INHIBIT_IDLE  result.inhibit_idle = it.inhibit_idle;
     }
-    if tags  view.tags = tags;
+    return result;
+}
+
+apply_rules :: (view: *View) {
+    rule := window_settings(view);
+    view.inhibit_idle = rule.inhibit_idle;
+    view.floating ||= rule.floating;
+    view.sticky   ||= rule.sticky;
+    output := rule_output(rule);
+    if output       view_set_output(view, output);
+    if rule.tags && rule.given & .TAG  view.tags = rule.tags;
+}
+
+// Null if the rule names none, or one that cannot hold windows.
+rule_output :: (rule: Window_Rule) -> *Output {
+    if !(rule.given & .OUTPUT)  return null;
+    for server.outputs  if to_string(it.wlr.name) == rule.output && !it.mirror.source  return it;
+    return null;
 }
 
 on_view_unmap :: (view: *View, _: *void) {
@@ -304,29 +322,22 @@ view_set_output :: (view: *View, output: *Output) {
     view.floating_rect.y = output.usable.y + (output.usable.height - view.floating_rect.height) / 2;
 }
 
-// The first matching rule with an output wins over the parent-less default.
 initial_output :: (view: *View) -> *Output {
     parent := view_from_toplevel(view.toplevel.parent);
     if parent  return parent.output;
 
-    output := server.selected_output;
-    for config.rules {
-        if rule_matches(it, view) && it.output >= 0 && it.output < server.outputs.count &&
-           !server.outputs[it.output].mirror.source {
-            output = server.outputs[it.output];  // The last one wins, as in apply_rules.
-        }
-    }
-    return output;
+    output := rule_output(window_settings(view));
+    return ifx output then output else server.selected_output;
 }
 
 initial_floating :: (view: *View, output: *Output) -> bool {
     if view.toplevel.parent || has_fixed_size(view)  return true;
     if output && output.layout == .FLOATING  return true;
-    for config.rules  if it.floating && rule_matches(it, view)  return true;
-    return false;
+    rule := window_settings(view);
+    return rule.given & .FLOATING && rule.floating;
 }
 
-rule_matches :: (rule: Rule, view: *View) -> bool {
+rule_matches :: (rule: Window_Rule, view: *View) -> bool {
     if rule.app_id && !contains(to_string(view_app_id(view)), rule.app_id)  return false;
     if rule.title  && !contains(to_string(view_title(view)),  rule.title)   return false;
     return true;

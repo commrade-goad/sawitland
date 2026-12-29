@@ -43,16 +43,15 @@ input_identifier :: (device: *wlr_input_device) -> string {
     return tprint("%:%:%", vendor, product, name);
 }
 
-// What a target gets from the file: everything, then its type, then itself. Leave `name`
-// and `identifier` empty to ask about a type.
+// The defaults, then what was set for every input, then for its type, then for itself.
+// Leave `name` and `identifier` empty to ask about a type.
 input_settings :: (type: string, name := "", identifier := "") -> Input_Settings {
     s: Input_Settings;
-    s.pointer  = ifx type == "touchpad" then config.touchpad else config.mouse;
-    s.keyboard = config.keyboard;
-    apply_input_rules(*s, "");
-    if type        apply_input_rules(*s, type);
-    if name        apply_input_rules(*s, name);
-    if identifier  apply_input_rules(*s, identifier);
+    s.natural_scroll = type == "touchpad";
+    apply_input_rules(*s, "", "");
+    if type        apply_input_rules(*s, type, "");
+    if name        apply_input_rules(*s, "", name);
+    if identifier  apply_input_rules(*s, "", identifier);
     return s;
 }
 
@@ -83,18 +82,7 @@ map_input_device :: (input: *Input_Device) {
     calibrate(device, input.settings.calibration_matrix);
 }
 
-#scope_file
-
-apply_input_rules :: (s: *Input_Settings, target: string) {
-    for config.inputs {
-        if it.target != target  continue;
-        field := replace(it.name, "-", "_",, temp);
-        if copy_field(*s.pointer, *it.value.pointer, field)  continue;
-        if copy_field(*s.keyboard, *it.value.keyboard, field)  continue;
-        copy_field(*s.surface, *it.value.surface, field);
-    }
-}
-
+// Copies the member called `name`, if there is one.
 copy_field :: (to: *$T, from: *T, name: string) -> bool {
     info := type_info(T);
     for info.members {
@@ -103,6 +91,18 @@ copy_field :: (to: *$T, from: *T, name: string) -> bool {
         return true;
     }
     return false;
+}
+
+#scope_file
+
+apply_input_rules :: (s: *Input_Settings, type: string, name: string) {
+    for config.inputs {
+        if it.type != type || it.name != name  continue;
+        field := replace(it.key, "-", "_",, temp);
+        if copy_field(*s.pointer, *it.value.pointer, field)  continue;
+        if copy_field(*s.keyboard, *it.value.keyboard, field)  continue;
+        copy_field(*s.surface, *it.value.surface, field);
+    }
 }
 
 // Unset goes back to the device's own, which udev rules may have given.

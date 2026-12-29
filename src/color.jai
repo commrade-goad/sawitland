@@ -31,7 +31,7 @@ color_init :: () {
 // Puts the output into HDR (BT.2020, PQ, 10 bit) or takes it out, to match its rule.
 apply_hdr :: (output: *Output) {
     if !output.scene_output || !output.wlr.enabled  return;
-    _, rule := monitor_rule(*config, output.wlr);
+    _, rule := output_settings(*config, to_string(output.wlr.name));
     want := rule.hdr && !rule.icc;  // A profile describes the screen in SDR.
     if want == (output.wlr.image_description != null)  return;
 

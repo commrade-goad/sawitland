@@ -120,7 +120,7 @@ Selector: `:app-id` and/or `:title`. Both match substrings.
 |---|---|---|---|
 | `floating` | `t` `nil` | `nil` | `rule` |
 | `sticky` | `t` `nil` | `nil` | `rule` |
-| `tag` | 1 to 31, repeatable | the current tags | `rule` |
+| `tag` | 1 to 31, or a list `[2 3]` | the current tags | `rule` |
 | `output` | monitor name | the focused one | `rule` (was a number) |
 | `border-width` | 0 to 100 | from `:wm` | `rule` |
 | `inhibit-idle` | `"none"` `"open"` `"visible"` `"focus"` `"fullscreen"` | `"none"` | `rule` |

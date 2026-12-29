@@ -1,9 +1,9 @@
-// Reads config.jl (the JL lisp) into a Config. Knows nothing about the running compositor.
+// Reads config.jlisp into a Config. Knows nothing about the running compositor.
 
-CONFIG_MAX_STRING  :: 1 << 20;   // For the interpreters, here and in ipc.jai.
-CONFIG_MAX_STRINGS :: 16 << 20;
+CONFIG_MAX_STRING  :: 0;
+CONFIG_MAX_STRINGS :: 0;
 
-// The names `set`, `monitor` and the bindings take, also what ipc_query.jai prints.
+// The names `set` and the bindings take, also what ipc_query.jai prints.
 Named :: struct { name: string; value: int; }
 
 MODIFIERS := Named.[.{"Mod", cast(int) MOD}, .{"Ctrl", cast(int) CTRL}, .{"Alt", cast(int) ALT},
@@ -68,6 +68,36 @@ TOOL_MODES := Named.[.{"absolute", cast(int) Tool_Mode.ABSOLUTE}, .{"relative", 
 
 INPUT_TYPES := string.["keyboard", "touchpad", "mouse", "tablet", "touch"];
 
+// The keys (set KIND ...) takes, in the order `get` and `rules` give them.
+WM_KEYS := string.["mod", "border-width", "gap", "snap", "sloppy-focus", "focus-on-activation",
+    "allow-tearing", "tag-count", "master-factor", "master-count", "root-color", "border-normal",
+    "border-focused", "border-urgent", "fullscreen-color", "locked-color", "cursor-size", "cursor-theme"];
+OUTPUT_KEYS := string.["enabled", "scale", "position", "transform", "flipped", "mode", "custom-mode",
+    "modeline", "adaptive-sync", "hdr", "icc", "subpixel", "scale-filter", "mirror", "layout",
+    "master-factor", "master-count"];
+KEYBOARD_KEYS := string.["xkb-rules", "xkb-model", "xkb-layout", "xkb-variant", "xkb-options",
+    "repeat-rate", "repeat-delay"];
+POINTER_KEYS := string.["tap-to-click", "tap-and-drag", "drag-lock", "tap-button-map", "natural-scroll",
+    "disable-while-typing", "left-handed", "middle-emulation", "scroll-method", "click-method",
+    "send-events", "accel-profile", "accel-speed", "scroll-factor"];
+SURFACE_KEYS := string.["map-to-output", "map-to-region", "calibration-matrix", "map-from-region", "tool-mode"];
+TABLET_KEYS  := string.["map-from-region", "tool-mode"];
+WINDOW_KEYS  := string.["floating", "sticky", "tag", "output", "border-width", "inhibit-idle"];
+
+// For these nil means no. For any other output, input or window key it takes back what was set.
+BOOLEAN_KEYS := string.["enabled", "flipped", "custom-mode", "adaptive-sync", "hdr", "tap-to-click",
+    "tap-and-drag", "drag-lock", "natural-scroll", "disable-while-typing", "left-handed",
+    "middle-emulation", "floating", "sticky"];
+
+// Whether a selector with this :type, or "" for none, may be told `key`.
+input_key_applies :: (type: string, key: string) -> bool {
+    if !type  return true;
+    if array_find(KEYBOARD_KEYS, key)  return type == "keyboard";
+    if array_find(POINTER_KEYS, key)   return type == "touchpad" || type == "mouse";
+    if array_find(TABLET_KEYS, key)    return type == "tablet";
+    return type != "keyboard";
+}
+
 POWER_STATES := Named.[.{"off", cast(int) Power.OFF}, .{"on", cast(int) Power.ON},
     .{"toggle", cast(int) Power.TOGGLE}];
 
@@ -88,8 +118,8 @@ ACTIONS := Action_Info.[
     .{"move-in-stack",     move_in_stack,      .STEP,      false},
     .{"toggle-sticky",     toggle_sticky,      .NONE,      false},
     .{"zoom",              zoom,               .NONE,      false},
-    .{"mfact",             change_mfact,       .AMOUNT,    false},
-    .{"nmaster",           change_nmaster,     .STEP,      false},
+    .{"master-factor",     change_mfact,       .AMOUNT,    false},
+    .{"master-count",      change_nmaster,     .STEP,      false},
     .{"layout",            set_layout,         .LAYOUT,    false},
     .{"toggle-shortcuts-inhibit", toggle_shortcuts_inhibit, .NONE, false},
     .{"toggle-floating",   toggle_floating,    .NONE,      false},
@@ -122,15 +152,12 @@ config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success:
     jl_init(*jl);
     defer jl_deinit(*jl);
     jl_define(*jl, "set",        native_set,        *loader);
-    jl_define(*jl, "input",      native_input,      *loader);
     jl_define(*jl, "bind",       native_bind,       *loader);
     jl_define(*jl, "bind-locked", native_bind_locked, *loader);
     jl_define(*jl, "unbind",     native_unbind,     *loader);
     jl_define(*jl, "unbind-all", native_unbind_all, *loader);
     jl_define(*jl, "mouse",      native_mouse,      *loader);
     jl_define(*jl, "scroll",     native_scroll,     *loader);
-    jl_define(*jl, "rule",       native_rule,       *loader);
-    jl_define(*jl, "monitor",    native_monitor,    *loader);
     jl_define(*jl, "require",    native_require,    *loader);
     jl_define(*jl, "exec",       native_exec,       *loader);
     jl_define(*jl, "exec-once",  native_exec_once,  *loader);
@@ -141,23 +168,16 @@ config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success:
     return false, tprint("%: %", loader.error_file, jl.error);
 }
 
-// For ipc.jai, which works on the running settings: `set` as in the file.
-config_set_running :: (jl: *Jl, args: *Jl_Object) {
-    change_running(jl, args, native_set);
-}
-
-// Defines the forms that add to or take from the running lists, for ipc.jai.
+// Defines the forms that add to or change the running settings, for ipc.jai.
 config_define_running :: (jl: *Jl) {
     running_loader.config = *config;
+    jl_define(jl, "set",        native_set_running);
     jl_define(jl, "bind",       native_bind,            *running_loader);
     jl_define(jl, "bind-locked", native_bind_locked,    *running_loader);
-    jl_define(jl, "input",      native_input_running);
     jl_define(jl, "unbind",     native_unbind,          *running_loader);
     jl_define(jl, "unbind-all", native_unbind_all,      *running_loader);
     jl_define(jl, "mouse",      native_mouse,           *running_loader);
     jl_define(jl, "scroll",     native_scroll,          *running_loader);
-    jl_define(jl, "rule",       native_rule,            *running_loader);
-    jl_define(jl, "monitor",    native_monitor_running, *running_loader);
     jl_define(jl, "gesture",    native_gesture,         *running_loader);
 }
 
@@ -183,23 +203,33 @@ Loader :: struct {
 
 running_loader: Loader;
 
-// Applied at once, or not at all.
-change_running :: (jl: *Jl, args: *Jl_Object, form: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object) {
+// `set` over the socket: applied at once, or not at all.
+native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     old     := config;
     changed := config;
-    changed.inputs = [..] Input_Rule.{};  // `old` still needs the list as it was.
-    for config.inputs  array_add(*changed.inputs, it);
+    // `old` still needs the lists as they were.
+    changed.inputs  = [..] Input_Rule.{};
+    changed.outputs = [..] Output_Rule.{};
+    changed.windows = [..] Window_Rule.{};
+    for config.inputs   array_add(*changed.inputs, it);
+    for config.outputs  array_add(*changed.outputs, it);
+    for config.windows  array_add(*changed.windows, it);
 
     loader := Loader.{config = *changed};
-    form(jl, args, *loader);
+    native_set(jl, args, *loader);
     config.strings = changed.strings;  // May have moved, and owns the new copies either way.
     if jl.failed {
         array_reset(*changed.inputs);
+        array_reset(*changed.outputs);
+        array_reset(*changed.windows);
     } else {
         config = changed;
         apply_config(*old);
         array_reset(*old.inputs);
+        array_reset(*old.outputs);
+        array_reset(*old.windows);
     }
+    return jl_nil(jl);
 }
 
 load_file :: (jl: *Jl, loader: *Loader, path: string) {
@@ -269,17 +299,55 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
     if !jl.failed  array_add(*c.execs, .{keep(c, command), once});
 }
 
-// (set :gap 10)
+// (set KIND [selector ...] :key value ...). Selectors and settings are both keywords;
+// leaving the selector out means all of that kind.
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    loader := cast(*Loader) data;
-    name  := jl_to_key(jl, jl_next_arg(jl, *args));
-    value := jl_next_arg(jl, *args);
-    if !jl.failed  set_setting(jl, loader.config, name, value);
+    c := (cast(*Loader) data).config;
+    if jl_is_nil(args) {
+        jl_fail(jl, "set takes :wm, :output, :input or :window first");
+        return jl_nil(jl);
+    }
+    kind := jl_to_key(jl, jl_next_arg(jl, *args));
+    if !jl.failed && kind != "wm" && kind != "output" && kind != "input" && kind != "window" {
+        jl_fail(jl, "set takes :wm, :output, :input or :window first, not :%", kind);
+    }
+
+    pairs: [..] Pair;
+    pairs.allocator = temp;
+    while !jl_is_nil(args) && !jl.failed {
+        key   := jl_to_key(jl, jl_next_arg(jl, *args));
+        value := jl_next_arg(jl, *args);
+        array_add(*pairs, .{key, value});
+    }
+    if jl.failed  return jl_nil(jl);
+
+    if kind == {
+        case "wm";      for pairs  set_wm(jl, c, it.key, it.value);
+        case "output";  set_output(jl, c, pairs);
+        case "input";   set_input(jl, c, pairs);
+        case "window";  set_window(jl, c, pairs);
+    }
     return jl_nil(jl);
 }
 
-set_setting :: (jl: *Jl, c: *Config, name: string, value: *Jl_Object) {
-    if name == {
+Pair :: struct {
+    key:   string;
+    value: *Jl_Object;
+}
+
+// The value of a selector, "" if it was not given.
+selector :: (jl: *Jl, pairs: [] Pair, name: string) -> string {
+    for pairs  if it.key == name {
+        text := jl_to_string(jl, it.value);
+        if !jl.failed && !text  jl_fail(jl, ":% cannot be empty, leave it out for all", name);
+        return text;
+    }
+    return "";
+}
+
+set_wm :: (jl: *Jl, c: *Config, key: string, value: *Jl_Object) {
+    if jl.failed  return;
+    if key == {
         case "mod";
             mod := parse_modifier(jl_to_string(jl, value));
             if mod && mod != MOD  c.mod = mod;
@@ -299,122 +367,211 @@ set_setting :: (jl: *Jl, c: *Config, name: string, value: *Jl_Object) {
         case "fullscreen-color";  c.fullscreen_color = color(jl, value);
         case "locked-color";      c.locked_color     = color(jl, value);
 
-        // The same as (input "touch" :map-to-output ...).
-        case "touch-output";  set_input_rule(jl, c, "touch",  "map-to-output", value);
-        case "tablet-output"; set_input_rule(jl, c, "tablet", "map-to-output", value);
-        case "xkb-rules";    c.xkb_rules   = keep(c, jl_to_string(jl, value));
-        case "xkb-model";    c.xkb_model   = keep(c, jl_to_string(jl, value));
-        case "xkb-layout";   c.xkb_layout  = keep(c, jl_to_string(jl, value));
-        case "xkb-variant";  c.xkb_variant = keep(c, jl_to_string(jl, value));
-        case "xkb-options";  c.xkb_options = keep(c, jl_to_string(jl, value));
-        case "repeat-rate";  c.repeat_rate  = xx number(jl, value, 0, 1000);
-        case "repeat-delay"; c.repeat_delay = xx number(jl, value, 1, 10000);
         case "cursor-size";  c.cursor_size  = xx number(jl, value, 8, 256);
         case "cursor-theme"; c.cursor_theme = keep(c, jl_to_string(jl, value));
         case "tag-count";    c.tag_count    = xx number(jl, value, 1, MAX_TAGS);
         case "focus-on-activation";  c.focus_on_activation = !jl_is_nil(value);
-
-        case;
-            // The pointer names, for every device: (input "" ...) says the same.
-            if set_pointer_setting(jl, *c.touchpad, name, value)  set_pointer_setting(jl, *c.mouse, name, value);
-            else  jl_fail(jl, "unknown setting '%'", name);
+        case;                jl_fail(jl, "unknown :wm setting :%", key);
     }
 }
 
-// False if `name` is not a pointer setting.
-set_pointer_setting :: (jl: *Jl, p: *Pointer_Settings, name: string, value: *Jl_Object) -> bool {
-    if name == {
-        case "tap-to-click";          p.tap_to_click         = !jl_is_nil(value);
-        case "tap-and-drag";          p.tap_and_drag         = !jl_is_nil(value);
-        case "drag-lock";             p.drag_lock            = !jl_is_nil(value);
-        case "natural-scroll";        p.natural_scroll       = !jl_is_nil(value);
-        case "disable-while-typing";  p.disable_while_typing = !jl_is_nil(value);
-        case "left-handed";           p.left_handed          = !jl_is_nil(value);
-        case "middle-emulation";      p.middle_emulation     = !jl_is_nil(value);
-        case "accel-speed";           p.accel_speed          = number(jl, value, -1, 1);
-        case "scroll-factor";         p.scroll_factor        = number(jl, value, 0.1, 10);
-        case "tap-button-map";        p.tap_button_map       = xx choice(jl, value, TAP_BUTTON_MAPS);
-        case "scroll-method";         p.scroll_method        = xx choice(jl, value, SCROLL_METHODS);
-        case "click-method";          p.click_method         = xx choice(jl, value, CLICK_METHODS);
-        case "send-events";           p.send_events          = xx choice(jl, value, SEND_EVENTS);
-        case "accel-profile";         p.accel_profile        = xx choice(jl, value, ACCEL_PROFILES);
-        case;                         return false;
-    }
-    return true;
-}
-
-// (input "touchpad" :natural-scroll t :accel-speed 0.1), after sway's input blocks.
-// The target is "keyboard", "touchpad", "mouse", "tablet", "touch", "" for every device,
-// or one device's name or identifier as (inputs) shows it.
-native_input :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    c := (cast(*Loader) data).config;
-    target := jl_to_string(jl, jl_next_arg(jl, *args));
-    device := target && !array_find(INPUT_TYPES, target);
-
-    while !jl_is_nil(args) && !jl.failed {
-        name  := jl_to_key(jl, jl_next_arg(jl, *args));
-        value := jl_next_arg(jl, *args);
-        if jl.failed  break;
-
-        keyboard := begins_with(name, "xkb-") || begins_with(name, "repeat-");
-        // Tried on a spare first, so that a wrong name is reported for any target.
-        spare: Pointer_Settings;
-        pointer := !keyboard && set_pointer_setting(jl, *spare, name, value);
-        tablet_only := name == "map-from-region" || name == "tool-mode";
-        surface := tablet_only || name == "map-to-output" || name == "map-to-region" || name == "calibration-matrix";
-
-        if !keyboard && !pointer && !surface {
-            jl_fail(jl, "unknown input setting '%'", name);
-        } else if !device && (keyboard && target != "" && target != "keyboard" ||
-                              pointer && target != "" && target != "touchpad" && target != "mouse" ||
-                              surface && target == "keyboard" ||
-                              tablet_only && target != "" && target != "tablet") {
-            jl_fail(jl, "'% does not apply to \"%\"", name, target);
-        } else if device || surface {
-            set_input_rule(jl, c, target, name, value);
-        } else if keyboard {
-            set_setting(jl, c, name, value);
-        } else {
-            if target != "mouse"     set_pointer_setting(jl, *c.touchpad, name, value);
-            if target != "touchpad"  set_pointer_setting(jl, *c.mouse,    name, value);
-        }
-    }
-    return jl_nil(jl);
-}
-
-// Replaces what was said before for the same target and name.
-set_input_rule :: (jl: *Jl, c: *Config, target: string, name: string, value: *Jl_Object) {
-    s: Input_Settings;
-    if name == {
-        case "map-to-output";       s.map_to_output      = ifx jl_is_nil(value) then "" else keep(c, jl_to_string(jl, value));
-        case "map-to-region";       s.map_to_region      = layout_box(jl, value);
-        case "map-from-region";     s.map_from_region    = tablet_region(jl, value);
-        case "tool-mode";           s.tool_mode          = xx choice(jl, value, TOOL_MODES);
-        case "calibration-matrix";  s.calibration_matrix = calibration(jl, value);
-        case "xkb-rules";           s.xkb_rules          = keep(c, jl_to_string(jl, value));
-        case "xkb-model";           s.xkb_model          = keep(c, jl_to_string(jl, value));
-        case "xkb-layout";          s.xkb_layout         = keep(c, jl_to_string(jl, value));
-        case "xkb-variant";         s.xkb_variant        = keep(c, jl_to_string(jl, value));
-        case "xkb-options";         s.xkb_options        = keep(c, jl_to_string(jl, value));
-        case "repeat-rate";         s.repeat_rate        = xx number(jl, value, 0, 1000);
-        case "repeat-delay";        s.repeat_delay       = xx number(jl, value, 1, 10000);
-        case;                       set_pointer_setting(jl, *s.pointer, name, value);
-    }
-    if jl.failed  return;
-
-    for *c.inputs {
-        if it.target == target && it.name == name {
-            it.value = s;
+set_output :: (jl: *Jl, c: *Config, pairs: [] Pair) {
+    name := selector(jl, pairs, "name");
+    settings := 0;
+    for pairs {
+        if jl.failed  return;
+        if it.key == "name"  continue;
+        settings += 1;
+        if !array_find(OUTPUT_KEYS, it.key) {
+            jl_fail(jl, "unknown :output setting :%", it.key);
             return;
         }
+
+        key := it.key;
+        index := -1;
+        for c.outputs  if it.name == name && it.key == key  index = it_index;
+        if jl_is_nil(it.value) && !array_find(BOOLEAN_KEYS, key) {
+            if index >= 0  array_ordered_remove_by_index(*c.outputs, index);
+            continue;
+        }
+        value := output_setting(jl, c, key, it.value);
+        if jl.failed  return;
+        // Both say what the mode is, so the last one has to be alone.
+        other := ifx key == "mode" then "modeline" else ifx key == "modeline" then "mode" else "";
+        if other  for c.outputs  if it.name == name && it.key == other  remove it;
+        index = -1;
+        for c.outputs  if it.name == name && it.key == key  index = it_index;
+        if index >= 0  c.outputs[index].value = value;
+        else           array_add(*c.outputs, .{keep(c, name), keep(c, key), value});
     }
-    array_add(*c.inputs, .{keep(c, target), keep(c, name), s});
+    if !settings  jl_fail(jl, "nothing to set");
 }
 
-// `input` over the socket.
-native_input_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    change_running(jl, args, native_input);
-    return jl_nil(jl);
+// Only the fields behind `key` are filled in.
+output_setting :: (jl: *Jl, c: *Config, key: string, value: *Jl_Object) -> Output_Settings {
+    s: Output_Settings;
+    if key == {
+        case "enabled";        s.enabled       = !jl_is_nil(value);
+        case "mirror";         s.mirror        = keep(c, jl_to_string(jl, value));
+        case "master-factor";  s.master_factor = xx number(jl, value, 0.1, 0.9);
+        case "master-count";   s.master_count  = xx number(jl, value, 0, 100);
+        case "scale";          s.scale         = xx number(jl, value, 0.25, 8);
+        case "position";
+            v: [2] float64;
+            rest := numbers(jl, value, v, -100000, 100000);
+            if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "a position is x and y");
+            s.x, s.y = xx v[0], xx v[1];
+        case "flipped";        s.flipped       = !jl_is_nil(value);
+        case "mode";
+            text := jl_to_string(jl, value);
+            ok, width, height, refresh := parse_mode(text);
+            if !ok  jl_fail(jl, "a mode looks like \"1920x1080@60\", not '%'", text);
+            s.width, s.height, s.refresh = width, height, refresh;
+        case "hdr";            s.hdr           = !jl_is_nil(value);
+        case "adaptive-sync";  s.adaptive_sync = !jl_is_nil(value);
+        case "icc";            s.icc           = keep(c, jl_to_string(jl, value));
+        case "custom-mode";    s.custom_mode   = !jl_is_nil(value);
+        case "modeline";
+            ok, modeline := parse_modeline(jl_to_string(jl, value));
+            if !ok  jl_fail(jl, "a modeline is: MHz, four horizontal and four vertical numbers, then flags");
+            s.modeline = modeline;
+        case "subpixel";       s.subpixel      = xx choice(jl, value, SUBPIXELS);
+        case "scale-filter";   s.scale_filter  = xx choice(jl, value, SCALE_FILTERS);
+        case "transform";
+            degrees := cast(int) number(jl, value, 0, 270);
+            if degrees % 90  jl_fail(jl, "transform is 0, 90, 180 or 270");
+            s.rotation = xx degrees;
+        case "layout";         s.layout        = xx choice(jl, value, LAYOUTS);
+    }
+    return s;
+}
+
+set_input :: (jl: *Jl, c: *Config, pairs: [] Pair) {
+    type := selector(jl, pairs, "type");
+    name := selector(jl, pairs, "name");
+    if !jl.failed && type && name  jl_fail(jl, "select an input by :type or by :name, not both");
+    if !jl.failed && type && !array_find(INPUT_TYPES, type)  jl_fail(jl, "no input :type \"%\", there are %", type, INPUT_TYPES);
+
+    settings := 0;
+    for pairs {
+        if jl.failed  return;
+        key := it.key;
+        if key == "type" || key == "name"  continue;
+        settings += 1;
+        if !array_find(KEYBOARD_KEYS, key) && !array_find(POINTER_KEYS, key) && !array_find(SURFACE_KEYS, key) {
+            jl_fail(jl, "unknown :input setting :%", key);
+            return;
+        }
+        if !input_key_applies(type, key) {
+            jl_fail(jl, ":% does not apply to \"%\"", key, type);
+            return;
+        }
+
+        index := -1;
+        for c.inputs  if it.type == type && it.name == name && it.key == key  index = it_index;
+        if jl_is_nil(it.value) && !array_find(BOOLEAN_KEYS, key) {
+            if index >= 0  array_ordered_remove_by_index(*c.inputs, index);
+            continue;
+        }
+        value := input_setting(jl, c, key, it.value);
+        if jl.failed  return;
+        if index >= 0  c.inputs[index].value = value;
+        else           array_add(*c.inputs, .{keep(c, type), keep(c, name), keep(c, key), value});
+    }
+    if !settings  jl_fail(jl, "nothing to set");
+}
+
+// Only the field behind `key` is filled in.
+input_setting :: (jl: *Jl, c: *Config, key: string, value: *Jl_Object) -> Input_Settings {
+    s: Input_Settings;
+    if key == {
+        case "tap-to-click";          s.tap_to_click         = !jl_is_nil(value);
+        case "tap-and-drag";          s.tap_and_drag         = !jl_is_nil(value);
+        case "drag-lock";             s.drag_lock            = !jl_is_nil(value);
+        case "natural-scroll";        s.natural_scroll       = !jl_is_nil(value);
+        case "disable-while-typing";  s.disable_while_typing = !jl_is_nil(value);
+        case "left-handed";           s.left_handed          = !jl_is_nil(value);
+        case "middle-emulation";      s.middle_emulation     = !jl_is_nil(value);
+        case "accel-speed";           s.accel_speed          = number(jl, value, -1, 1);
+        case "scroll-factor";         s.scroll_factor        = number(jl, value, 0.1, 10);
+        case "tap-button-map";        s.tap_button_map       = xx choice(jl, value, TAP_BUTTON_MAPS);
+        case "scroll-method";         s.scroll_method        = xx choice(jl, value, SCROLL_METHODS);
+        case "click-method";          s.click_method         = xx choice(jl, value, CLICK_METHODS);
+        case "send-events";           s.send_events          = xx choice(jl, value, SEND_EVENTS);
+        case "accel-profile";         s.accel_profile        = xx choice(jl, value, ACCEL_PROFILES);
+        case "map-to-output";         s.map_to_output        = keep(c, jl_to_string(jl, value));
+        case "map-to-region";         s.map_to_region        = layout_box(jl, value);
+        case "map-from-region";       s.map_from_region      = tablet_region(jl, value);
+        case "tool-mode";             s.tool_mode            = xx choice(jl, value, TOOL_MODES);
+        case "calibration-matrix";    s.calibration_matrix   = calibration(jl, value);
+        case "xkb-rules";             s.xkb_rules            = keep(c, jl_to_string(jl, value));
+        case "xkb-model";             s.xkb_model            = keep(c, jl_to_string(jl, value));
+        case "xkb-layout";            s.xkb_layout           = keep(c, jl_to_string(jl, value));
+        case "xkb-variant";           s.xkb_variant          = keep(c, jl_to_string(jl, value));
+        case "xkb-options";           s.xkb_options          = keep(c, jl_to_string(jl, value));
+        case "repeat-rate";           s.repeat_rate          = xx number(jl, value, 0, 1000);
+        case "repeat-delay";          s.repeat_delay         = xx number(jl, value, 1, 10000);
+    }
+    return s;
+}
+
+set_window :: (jl: *Jl, c: *Config, pairs: [] Pair) {
+    app_id := selector(jl, pairs, "app-id");
+    title  := selector(jl, pairs, "title");
+    if jl.failed  return;
+
+    index := -1;
+    for c.windows  if it.app_id == app_id && it.title == title  index = it_index;
+    rule: Window_Rule;
+    if index >= 0  rule = c.windows[index];
+    else           rule.app_id, rule.title = keep(c, app_id), keep(c, title);
+
+    settings := 0;
+    for pairs {
+        if jl.failed  return;
+        if it.key == "app-id" || it.key == "title"  continue;
+        settings += 1;
+        known, flag := array_find(WINDOW_KEYS, it.key);
+        if !known {
+            jl_fail(jl, "unknown :window setting :%", it.key);
+            return;
+        }
+        bit := cast(Window_Keys) (cast(u32) 1 << cast(u32) flag);
+        value := it.value;
+        if jl_is_nil(value) && !array_find(BOOLEAN_KEYS, it.key) {
+            rule.given &= ~bit;
+            continue;
+        }
+        rule.given |= bit;
+        if it.key == {
+            case "floating";  rule.floating = !jl_is_nil(value);
+            case "sticky";    rule.sticky   = !jl_is_nil(value);
+            case "tag";       rule.tags     = tag_mask(jl, value);
+            case "output";    rule.output   = keep(c, jl_to_string(jl, value));
+            case "border-width";  rule.border_width = xx number(jl, value, 0, 100);
+            case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
+        }
+    }
+    if jl.failed  return;
+    if !settings {
+        jl_fail(jl, "nothing to set");
+        return;
+    }
+    // The one without a selector stays in front, so that the others win over it.
+    if index >= 0              c.windows[index] = rule;
+    else if !app_id && !title  array_insert_at(*c.windows, rule, 0);
+    else                       array_add(*c.windows, rule);
+}
+
+// A tag, or a list of them.
+tag_mask :: (jl: *Jl, value: *Jl_Object) -> u32 {
+    if value.type != .PAIR  return 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
+    mask: u32;
+    rest := value;
+    while !jl_is_nil(rest) && !jl.failed {
+        mask |= 1 << (cast(u32) number(jl, jl_next_arg(jl, *rest), 1, MAX_TAGS) - 1);
+    }
+    return mask;
 }
 
 // (bind "Mod+Shift+Return" :zoom), (bind "Mod+p" :spawn "tmenu_run"). Replaces the same keys.
@@ -530,114 +687,6 @@ native_gesture :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     for c.gestures  if it.mods == mods && it.fingers == xx fingers && it.gesture == gesture  remove it;
     array_add(*c.gestures, .{mods, xx fingers, gesture, action, argument});
     return jl_nil(jl);
-}
-
-// (rule :app-id "Gimp" :floating t :tag 9 :output 1 :inhibit-idle "fullscreen" :border-width 0)
-native_rule :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    c := (cast(*Loader) data).config;
-    rule: Rule;
-    while !jl_is_nil(args) && !jl.failed {
-        key   := jl_to_key(jl, jl_next_arg(jl, *args));
-        value := jl_next_arg(jl, *args);
-        if jl.failed  break;
-        if key == {
-            case "app-id";    rule.app_id   = keep(c, jl_to_string(jl, value));
-            case "title";     rule.title    = keep(c, jl_to_string(jl, value));
-            case "tag";       rule.tags    |= 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
-            case "floating";  rule.floating = !jl_is_nil(value);
-            case "sticky";    rule.sticky   = !jl_is_nil(value);
-            case "border-width";  rule.border_width = xx number(jl, value, 0, 100);
-            case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
-            case "output";    rule.output   = xx number(jl, value, 0, 63);
-            case;             jl_fail(jl, "unknown rule key '%'", key);
-        }
-    }
-    if !jl.failed  array_add(*c.rules, rule);
-    return jl_nil(jl);
-}
-
-// (monitor :name "DP-1" :scale 2 :x 1920 :y 0)
-native_monitor :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    c := (cast(*Loader) data).config;
-    rule := parse_monitor(jl, c, args, .{});
-    if !jl.failed  array_add(*c.monitor_rules, rule);
-    return jl_nil(jl);
-}
-
-// The same over IPC, where an output has settings already: what is not named stays.
-native_monitor_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    c := (cast(*Loader) data).config;
-    name := parse_monitor(jl, c, args, .{}).name;
-    if !jl.failed && !name  jl_fail(jl, "'monitor' needs a 'name here");
-    if jl.failed  return jl_nil(jl);
-
-    // The rule the output uses now, if any. The first match wins, so the new one goes
-    // in its place when it is this name's own, and right before it otherwise.
-    index := c.monitor_rules.count;
-    base: Monitor_Rule;
-    for c.monitor_rules {
-        if !it.name || contains(name, it.name) { index = it_index; base = it; break; }
-    }
-    exists := index < c.monitor_rules.count && base.name == name;
-    rule := parse_monitor(jl, c, args, base);
-    if jl.failed  return jl_nil(jl);
-
-    old := config;
-    rules: [..] Monitor_Rule;  // A copy: the list itself is about to change.
-    rules.allocator = temp;
-    for c.monitor_rules  array_add(*rules, it);
-    old.monitor_rules = rules;
-
-    if exists  c.monitor_rules[index] = rule;
-    else       array_insert_at(*c.monitor_rules, rule, index);
-    apply_config(*old);
-    return jl_nil(jl);
-}
-
-parse_monitor :: (jl: *Jl, c: *Config, args: *Jl_Object, base: Monitor_Rule) -> Monitor_Rule {
-    rule := base;
-    degrees := (cast(int) base.transform & 3) * 90;
-    flipped := (cast(int) base.transform & 4) != 0;
-    while !jl_is_nil(args) && !jl.failed {
-        key   := jl_to_key(jl, jl_next_arg(jl, *args));
-        value := jl_next_arg(jl, *args);
-        if jl.failed  break;
-        if key == {
-            case "name";       rule.name    = keep(c, jl_to_string(jl, value));
-            case "mirror";     rule.mirror  = keep(c, jl_to_string(jl, value));
-            case "mfact";      rule.mfact   = xx number(jl, value, 0.1, 0.9);
-            case "nmaster";    rule.nmaster = xx number(jl, value, 0, 100);
-            case "scale";      rule.scale   = xx number(jl, value, 0.25, 8);
-            case "x";          rule.x       = xx number(jl, value, -100000, 100000);
-            case "y";          rule.y       = xx number(jl, value, -100000, 100000);
-            case "flipped";    flipped      = !jl_is_nil(value);
-            case "mode";
-                text := jl_to_string(jl, value);
-                ok, width, height, refresh := parse_mode(text);
-                if !ok  jl_fail(jl, "a mode looks like \"1920x1080@60\", not '%'", text);
-                rule.width, rule.height, rule.refresh = width, height, refresh;
-                rule.modeline = .{};
-            case "hdr";            rule.hdr = !jl_is_nil(value);
-            case "adaptive-sync";  rule.adaptive_sync = !jl_is_nil(value);
-            case "icc";            rule.icc = keep(c, jl_to_string(jl, value));
-            case "custom-mode";  rule.custom_mode = !jl_is_nil(value);
-            case "modeline";
-                ok, modeline := parse_modeline(jl_to_string(jl, value));
-                if !ok  jl_fail(jl, "a modeline is: MHz, four horizontal and four vertical numbers, then flags");
-                rule.modeline = modeline;
-                rule.width = 0;
-            case "subpixel";      rule.subpixel     = xx choice(jl, value, SUBPIXELS);
-            case "scale-filter";  rule.scale_filter = xx choice(jl, value, SCALE_FILTERS);
-            case "transform";
-                degrees = xx number(jl, value, 0, 270);
-                if degrees % 90  jl_fail(jl, "transform is 0, 90, 180 or 270");
-            case "layout";
-                rule.layout = xx choice(jl, value, LAYOUTS);
-            case;              jl_fail(jl, "unknown monitor key '%'", key);
-        }
-    }
-    rule.transform = xx (degrees / 90 + (ifx flipped then 4 else 0));
-    return rule;
 }
 
 // The action symbol and, for those that take one, its argument.

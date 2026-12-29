@@ -1,10 +1,13 @@
-Monitor_Rule :: struct {
-    name:      string;
-    mfact:     float = -1;  // -1 takes master-factor.
-    nmaster:   int   = -1;  // -1 takes master-count.
+// What (set :output ...) comes to for one of them.
+Output_Settings :: struct {
+    enabled       := true;
+    master_factor: float = -1;  // -1 takes the :wm one.
+    master_count:  int   = -1;  // The same.
     scale:     float = 1;
     layout:    Layout = .TILE;
-    transform: wl_output_transform = .NORMAL;
+    rotation:  s32;  // Degrees.
+    flipped:   bool;
+    transform: wl_output_transform = .NORMAL;  // From the two above.
     x: s32 = -1;
     y: s32 = -1;
     mirror: string;  // Name of the output to show instead of having its own picture.
@@ -40,7 +43,7 @@ Output :: struct {
     layer_surfaces: [..] *Layer_Surface;
     lock_surface:   *wlr_session_lock_surface_v1;
     asleep:            bool;  // Turned off by output power management, but still in the layout.
-    rule_stale:        bool;  // Its monitor rule changed while it was off.
+    rule_stale:        bool;  // Its settings changed while it was off.
     power_off_timer:   *wl_event_source;
     power_off_pending: bool;
     mirror:            Mirror;
@@ -62,8 +65,9 @@ on_new_output :: (_: *Server, data: *void) {
         return;
     }
 
+    _, rule := output_settings(*config, to_string(wlr.name));
     // Some monitors disconnect when turned off and reconnect shortly after: leave those off.
-    off := output_is_off(to_string(wlr.name));
+    off := !rule.enabled || output_is_off(to_string(wlr.name));
     if !off  enable_output(wlr);
 
     output := New(Output);
@@ -72,9 +76,8 @@ on_new_output :: (_: *Server, data: *void) {
     // So that (dpms "on") finds it again.
     output.asleep = output_powered_off(to_string(wlr.name));
 
-    _, rule := monitor_rule(*config, wlr);
-    output.mfact   = rule.mfact;
-    output.nmaster = rule.nmaster;
+    output.mfact   = rule.master_factor;
+    output.nmaster = rule.master_count;
     output.layout  = rule.layout;
     output.scale_filter = rule.scale_filter;
     output.previous_layout = ifx rule.layout == .FLOATING then Layout.TILE else Layout.FLOATING;
@@ -103,7 +106,7 @@ on_new_output :: (_: *Server, data: *void) {
 enable_output :: (wlr: *wlr_output) -> bool {
     state: wlr_output_state;
     wlr_output_state_init(*state);
-    found, rule := monitor_rule(*config, wlr);
+    found, rule := output_settings(*config, to_string(wlr.name));
     output := cast(*Output) wlr.data;  // Null the first time.
     stale  := output && output.rule_stale;
     if found || stale {
@@ -144,23 +147,56 @@ set_working_mode :: (state: *wlr_output_state, wlr: *wlr_output, preferred: *wlr
     wlr_output_state_set_mode(state, preferred);
 }
 
-// The first matching rule, with what it leaves open filled in.
-monitor_rule :: (c: *Config, wlr: *wlr_output) -> bool, Monitor_Rule {
+// The defaults, then what was set for every output, then for this one. `found` if
+// anything was set at all.
+output_settings :: (c: *Config, name: string) -> found: bool, settings: Output_Settings {
     found := false;
-    rule: Monitor_Rule;
-    name := to_string(wlr.name);
-    for c.monitor_rules {
-        if !it.name || contains(name, it.name) { rule = it; found = true; break; }
+    s: Output_Settings;
+    for level: 0..1 {
+        if level && !name  break;
+        wanted := ifx level then name else "";
+        for c.outputs {
+            if it.name != wanted  continue;
+            found = true;
+            if it.key == {
+                case "position";   s.x, s.y = it.value.x, it.value.y;
+                case "transform";  s.rotation = it.value.rotation;
+                case "mode";       s.width, s.height, s.refresh, s.modeline = it.value.width, it.value.height, it.value.refresh, .{};
+                case "modeline";   s.modeline, s.width = it.value.modeline, 0;
+                case;              copy_field(*s, *it.value, replace(it.key, "-", "_",, temp));
+            }
+        }
     }
-    if rule.mfact < 0    rule.mfact   = c.master_factor;
-    if rule.nmaster < 0  rule.nmaster = c.master_count;
-    return found, rule;
+    s.transform = xx (s.rotation / 90 + (ifx s.flipped then 4 else 0));
+    if s.master_factor < 0  s.master_factor = c.master_factor;
+    if s.master_count < 0   s.master_count  = c.master_count;
+    return found, s;
 }
 
 add_to_layout :: (output: *Output) {
-    found, rule := monitor_rule(*config, output.wlr);
+    found, rule := output_settings(*config, to_string(output.wlr.name));
     manual := found && !(rule.x == -1 && rule.y == -1);
     place_output(output, manual, rule.x, rule.y);
+}
+
+// (set :output :enabled ...) changed.
+set_output_enabled :: (output: *Output, enabled: bool) {
+    cancel_power_off_timer(output);
+    output.asleep = false;
+    set_output_off(to_string(output.wlr.name), false);
+    if enabled {
+        output.rule_stale = true;  // Everything may have changed while it was off.
+        if enable_output(output.wlr) && !wlr_output_layout_get(server.output_layout, output.wlr)  add_to_layout(output);
+        return;
+    }
+    if output.mirror.source  stop_mirroring(output, true);
+    if wlr_output_layout_get(server.output_layout, output.wlr)  disable_output(output);
+    state: wlr_output_state;
+    wlr_output_state_init(*state);
+    wlr_output_state_set_enabled(*state, false);
+    wlr_output_commit_state(output.wlr, *state);
+    wlr_output_state_finish(*state);
+    output_manager_update();
 }
 
 // Adds an output to the layout, at a position of its own or wherever there is room.

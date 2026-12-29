@@ -89,12 +89,14 @@ apply_config :: (old: *Config) {
 
     // Only what changed in the file, so that adjustments made while running survive.
     for output: server.outputs {
-        _, was := monitor_rule(old, output.wlr);
-        _, now := monitor_rule(*config, output.wlr);
+        _, was := output_settings(old, to_string(output.wlr.name));
+        _, now := output_settings(*config, to_string(output.wlr.name));
 
-        if was.mfact   != now.mfact    output.mfact   = now.mfact;
-        if was.nmaster != now.nmaster  output.nmaster = now.nmaster;
-        if was.layout  != now.layout   output.layout  = now.layout;
+        if was.master_factor != now.master_factor  output.mfact   = now.master_factor;
+        if was.master_count  != now.master_count   output.nmaster = now.master_count;
+        if was.layout        != now.layout         output.layout  = now.layout;
+
+        if was.enabled != now.enabled  set_output_enabled(output, now.enabled);
 
         if was.adaptive_sync != now.adaptive_sync && output.wlr.enabled {
             state: wlr_output_state;

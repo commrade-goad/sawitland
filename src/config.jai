@@ -31,7 +31,7 @@ Calibration :: struct {
 }
 
 // What libinput is told, once for touchpads and once for everything else that points.
-// A device ignores what it cannot do. See (input ...) in config_lisp.jai.
+// A device ignores what it cannot do.
 Pointer_Settings :: struct {
     tap_to_click         := true;
     tap_and_drag         := true;
@@ -74,12 +74,19 @@ Input_Settings :: struct {
     using surface:  Surface_Settings;
 }
 
-// One name from (input ...) that the structs in Config do not hold. `value` has only
-// that field filled in.
+// One key from (set :input ...). `value` has only the field behind it filled in.
 Input_Rule :: struct {
-    target: string;  // "" for every device, a type, or one device's name or identifier.
-    name:   string;
-    value:  Input_Settings;
+    type:  string;  // "" for any.
+    name:  string;  // A device's name or identifier, "" for any.
+    key:   string;
+    value: Input_Settings;
+}
+
+// One key from (set :output ...), the same way.
+Output_Rule :: struct {
+    name:  string;  // "" for every output.
+    key:   string;
+    value: Output_Settings;
 }
 
 Config :: struct {
@@ -103,16 +110,12 @@ Config :: struct {
     fullscreen_color: [4] float = float.[0.0, 0.0, 0.0, 1.0];
     locked_color:     [4] float = float.[0.10, 0.10, 0.10, 1.0];  // Under the lock client.
 
-    using keyboard: Keyboard_Settings;
     cursor_size:  u32 = 24;
     cursor_theme: string;  // "" takes XCURSOR_THEME, or "default".
 
-    touchpad: Pointer_Settings;
-    mouse := Pointer_Settings.{natural_scroll=false};  // And trackpoints.
-
     execs:         [..] Exec;
-    rules:         [..] Rule;
-    monitor_rules: [..] Monitor_Rule;
+    windows:       [..] Window_Rule;
+    outputs:       [..] Output_Rule;
     keys:          [..] Key_Binding;
     locked_keys:   [..] Key_Binding;  // From bind-locked.
     buttons:       [..] Button_Binding;
@@ -128,7 +131,7 @@ config: Config;
 default_config :: () -> Config {
     c: Config;
 
-    array_add(*c.rules, .{app_id="Gimp", floating=true});
+    array_add(*c.windows, .{app_id="Gimp", given=.FLOATING, floating=true});
 
     terminal :: "alacritty";
     editor   :: "emacs";
@@ -176,8 +179,8 @@ destroy_config :: (c: *Config) {
     for c.strings  free(it);
     array_reset(*c.strings);
     array_reset(*c.execs);
-    array_reset(*c.rules);
-    array_reset(*c.monitor_rules);
+    array_reset(*c.windows);
+    array_reset(*c.outputs);
     array_reset(*c.keys);
     array_reset(*c.locked_keys);
     array_reset(*c.buttons);

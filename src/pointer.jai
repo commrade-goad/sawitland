@@ -79,7 +79,7 @@ pointer_finish :: () {
 // Virtual pointers are not in the list, and count as mice.
 pointer_settings_for :: (device: *wlr_input_device) -> Pointer_Settings {
     input := input_for(device);
-    return ifx input then input.settings.pointer else config.mouse;
+    return ifx input then input.settings.pointer else input_settings("mouse").pointer;
 }
 
 configure_pointer :: (input: *Input_Device) {

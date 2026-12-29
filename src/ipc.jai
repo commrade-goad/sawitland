@@ -4,8 +4,8 @@
 //     echo '(view 3)' | nc -U -N $SAWITLAND_SOCKET
 
 IPC_MAX_REQUEST :: 64 * 1024;
-IPC_MAX_CLIENTS :: 16;
-IPC_MAX_STEPS   :: 50_000_000;  // Runs on the IPC VM thread, so long loops never stall frames.
+IPC_MAX_CLIENTS :: 32;
+IPC_MAX_STEPS   :: 64_000_000;  // Runs on the IPC VM thread, so long loops never stall frames.
 HOST_MAX_STEPS  :: 200_000;     // Runs on the compositor thread for single native calls.
 IPC_MAX_REPLY   :: 1 << 20;
 
@@ -105,14 +105,14 @@ subscribers: [..] *Subscriber;
 Ipc_Thread :: #import "Thread";
 
 HOST_CONFIG_FORMS :: string.[
-    "bind", "bind-locked", "input", "unbind", "unbind-all",
-    "mouse", "scroll", "rule", "monitor", "gesture", "set", "reload",
+    "bind", "bind-locked", "unbind", "unbind-all",
+    "mouse", "scroll", "gesture", "set", "reload",
 ];
 
 HOST_QUERY_FORMS :: string.[
     "get", "session", "outputs", "tags", "views", "focused",
     "layers", "inputs", "binds", "mouse-binds", "scroll-binds",
-    "gestures", "rules", "monitor-rules",
+    "gestures", "rules",
 ];
 
 Client_Job :: struct {
@@ -200,7 +200,6 @@ interpreter_init :: () -> bool {
         jl_define(host, it.name, native, jl_symbol(host, tprint(":%", it.name)));
     }
     config_define_running(host);
-    jl_define(host, "set",    native_set_running);
     jl_define(host, "reload", native_reload);
     query_define(host);
 
@@ -711,12 +710,6 @@ native_version :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 
 native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     config_run_action(jl, cast(*Jl_Object) data, args);
-    return jl_nil(jl);
-}
-
-// (set :gap 0): as in config.jlisp, until that is next loaded.
-native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    config_set_running(jl, args);
     return jl_nil(jl);
 }
 

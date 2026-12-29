@@ -47,8 +47,8 @@ keyboard_init :: () {
 
     server.keyboard_group = wlr_keyboard_group_create();
     group := *server.keyboard_group.keyboard;
-    configure_keyboard(group, config.keyboard);
-    group_settings = config.keyboard;
+    group_settings = input_settings("keyboard").keyboard;
+    configure_keyboard(group, group_settings);
     server.group_keyboard = add_keyboard(group);
     wlr_seat_set_keyboard(server.seat, group);
 
@@ -56,9 +56,10 @@ keyboard_init :: () {
     advertise_capabilities();
 }
 
-// Keyboards set up like `config.keyboard` share one group, the others stand alone.
+// Keyboards set up like keyboards in general share one group, the others stand alone.
 reconfigure_input :: () {
-    group_changed := !same_keyboard(group_settings, config.keyboard);
+    general := input_settings("keyboard").keyboard;
+    group_changed := !same_keyboard(group_settings, general);
     for input_devices {
         before := it.settings;
         it.settings = device_settings(it.device);
@@ -68,8 +69,8 @@ reconfigure_input :: () {
             it.rejoin = true;
         }
     }
-    if group_changed  configure_keyboard(*server.keyboard_group.keyboard, config.keyboard);
-    group_settings = config.keyboard;
+    if group_changed  configure_keyboard(*server.keyboard_group.keyboard, general);
+    group_settings = general;
     for input_devices {
         if it.rejoin  attach_keyboard(it);
         it.rejoin = false;
@@ -127,7 +128,7 @@ on_new_virtual_keyboard :: (_: *Server, data: *void) {
 
 attach_keyboard :: (input: *Input_Device) {
     wlr := wlr_keyboard_from_input_device(input.device);
-    if same_keyboard(input.settings.keyboard, config.keyboard) {
+    if same_keyboard(input.settings.keyboard, group_settings) {
         group := *server.keyboard_group.keyboard;
         wlr_keyboard_set_keymap(wlr, group.keymap);
         wlr_keyboard_set_repeat_info(wlr, group.repeat_info.rate, group.repeat_info.delay);

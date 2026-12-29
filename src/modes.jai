@@ -12,7 +12,7 @@ Modeline :: struct {
 }
 
 // Picks what the rule asks for. Returns false if it asks for nothing that can be had.
-set_rule_mode :: (state: *wlr_output_state, wlr: *wlr_output, rule: Monitor_Rule) -> bool {
+set_rule_mode :: (state: *wlr_output_state, wlr: *wlr_output, rule: Output_Settings) -> bool {
     if rule.modeline.clock {
         if !wlr_output_is_drm(wlr) {
             log_error("Modelines only work on real monitors, not %.", to_string(wlr.name));
