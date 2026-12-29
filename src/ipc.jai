@@ -83,6 +83,10 @@ ipc_notify :: (events: Ipc_Event) {
     if events & .RELOAD  broadcast(.RELOAD, "reload\n");
 }
 
+ipc_forward :: (jl: *Jl, name: string, args: *Jl_Object) -> *Jl_Object {
+    return vm_forward(jl, args, jl_symbol(jl, name));
+}
+
 #scope_file
 
 Client :: struct {
@@ -202,6 +206,7 @@ interpreter_init :: () -> bool {
     config_define_running(host);
     jl_define(host, "reload", native_reload);
     query_define(host);
+    #if COMPUTER_USE  computer_use_define_host(host);
 
     // Worker-thread interpreter for user scripts, REPL, and loops.
     vm := *vm_jl;
@@ -221,6 +226,10 @@ interpreter_init :: () -> bool {
     }
     for HOST_CONFIG_FORMS  jl_define(vm, it, vm_forward, jl_symbol(vm, it));
     for HOST_QUERY_FORMS   jl_define(vm, it, vm_forward, jl_symbol(vm, it));
+    #if COMPUTER_USE {
+        for COMPUTER_USE_FORMS  jl_define(vm, it, vm_forward, jl_symbol(vm, it));
+        computer_use_define_vm(vm);
+    }
     jl_run(vm, PRELUDE);
     if vm.failed  log_error("IPC prelude failed: %", vm.error);
 
@@ -273,6 +282,7 @@ interpreter_finish :: () {
     free_buffers(*printed);
     jl_deinit(*vm_jl);
     jl_deinit(*host_jl);
+    #if COMPUTER_USE  computer_use_finish();
 }
 
 wake_host :: () {

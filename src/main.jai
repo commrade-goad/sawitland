@@ -66,3 +66,4 @@ Posix :: #import "POSIX";
 #load "status.jai";
 #load "ipc.jai";
 #load "ipc_query.jai";
+#if COMPUTER_USE  #load "computer_use.jai";

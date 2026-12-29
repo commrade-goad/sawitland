@@ -102,6 +102,7 @@ Config :: struct {
     snap:          s32   = 32;
     sloppy_focus   := true;
     allow_tearing  := true;  // Only for a fullscreen window that asks for it.
+    #if COMPUTER_USE  allow_computer_use := false;
 
     root_color:       [4] float = float.[0.11, 0.11, 0.13, 1.0];
     border_normal:    [4] float = float.[0.27, 0.27, 0.30, 1.0];

@@ -371,7 +371,14 @@ set_wm :: (jl: *Jl, c: *Config, key: string, value: *Jl_Object) {
         case "cursor-theme"; c.cursor_theme = keep(c, jl_to_string(jl, value));
         case "tag-count";    c.tag_count    = xx number(jl, value, 1, MAX_TAGS);
         case "focus-on-activation";  c.focus_on_activation = !jl_is_nil(value);
-        case;                jl_fail(jl, "unknown :wm setting :%", key);
+        case;
+            #if COMPUTER_USE {
+                if key == CU_CONFIG_KEY {
+                    c.allow_computer_use = !jl_is_nil(value);
+                    return;
+                }
+            }
+            jl_fail(jl, "unknown :wm setting :%", key);
     }
 }
 

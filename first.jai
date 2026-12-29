@@ -1,4 +1,4 @@
-// jacket jaic first.jai [- release bindings vendor install prefix=DIR]
+// jacket jaic first.jai [- release bindings vendor install noctl computer_use prefix=DIR]
 //
 // `install` builds straight into DIR/bin (~/.local by default) instead of build/. A wlroots
 // from third_party/ goes to DIR/lib/sawitland with its libraries, found relative to the binary,
@@ -23,7 +23,8 @@ build :: () {
     set_build_options_dc(.{do_output=false});
     set_working_directory(#filepath);
 
-    release, regenerate, vendor, install: bool;
+    release, regenerate, vendor, install, build_ctl, computer_use: bool;
+    build_ctl = true;
     install_to: string;
     for get_build_options().compile_time_command_line {
         if it == {
@@ -31,6 +32,8 @@ build :: () {
             case "bindings"; regenerate = true;
             case "vendor";   vendor     = true;
             case "install";  install    = true;
+            case "noctl";        build_ctl    = false;
+            case "computer_use"; computer_use = true;
             case;
                 if begins_with(it, "prefix=")  install_to = slice(it, 7, it.count - 7);
                 else                           compiler_report(tprint("Unknown argument '%'.", it));
@@ -55,8 +58,10 @@ build :: () {
     }
 
     if !install {
-        compile_compositor(release, tprint("%build/", #filepath));
-        compile_eval(release, tprint("%build/", #filepath));
+        compile_compositor(release, tprint("%build/", #filepath), computer_use = computer_use);
+        if build_ctl {
+            compile_eval(release, tprint("%build/", #filepath));
+        }
         return;
     }
 
@@ -74,8 +79,10 @@ build :: () {
         run("/bin/sh", "-c", "cp -a --remove-destination \"$1\"/*.so* \"$2\"", "sh", library_dir, private);
     }
 
-    compile_compositor(release, bin, installing = true, private_libraries = private.count > 0);
-    compile_eval(release, bin, installing = true);
+    compile_compositor(release, bin, installing = true, private_libraries = private.count > 0, computer_use = computer_use);
+    if build_ctl {
+        compile_eval(release, bin, installing = true);
+    }
     print("INSTALLING into %\n", destination);
 }
 
@@ -131,7 +138,7 @@ generate_protocol_headers :: () {
         "generated/wlr-output-power-management-unstable-v1-protocol.h");
 }
 
-compile_compositor :: (release: bool, output_path: string, installing := false, private_libraries := false) {
+compile_compositor :: (release: bool, output_path: string, installing := false, private_libraries := false, computer_use := false) {
     w := compiler_create_workspace("sawitland");
 
     options := get_build_options(w);
@@ -160,6 +167,7 @@ compile_compositor :: (release: bool, output_path: string, installing := false, 
     options.additional_linker_arguments = linker;
 
     set_build_options(options, w);
+    add_build_string(tprint("COMPUTER_USE :: %;\n", ifx computer_use then "true" else "false"), w);
     add_build_file(tprint("%src/main.jai", #filepath), w);
 }
 

@@ -68,6 +68,7 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         case "wm";
             for WM_KEYS  put(*p, it, wm_value(jl, it));
             put(*p, "number-keys", config.number_keys);  // Only (unbind-all) turns it off.
+            #if COMPUTER_USE  put(*p, CU_CONFIG_KEY, config.allow_computer_use);
         case "output";
             _, s := output_settings(*config, name);
             for OUTPUT_KEYS  put(*p, it, output_value(jl, *s, it));
