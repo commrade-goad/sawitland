@@ -1,8 +1,3 @@
-// A Unix socket that runs JL in the compositor. A client sends its code, closes its
-// side for writing, and reads back what was printed and the value of the last expression.
-//
-//     echo '(view 3)' | nc -U -N $SAWITLAND_SOCKET
-
 IPC_MAX_REQUEST :: 64 * 1024;
 IPC_MAX_CLIENTS :: 32;
 IPC_MAX_STEPS   :: 64_000_000;  // Runs on the IPC VM thread, so long loops never stall frames.
@@ -23,25 +18,25 @@ ipc_init :: (display_name: string) {
     runtime := environment("XDG_RUNTIME_DIR");
     path := tprint("%/sawitland-%.sock", runtime, display_name);
 
-    address: Sockaddr_Un;
-    address.family = AF_UNIX;
-    if !runtime || path.count >= address.path.count {
+    address: Posix.sockaddr_un;
+    address.sun_family = AF_UNIX;
+    if !runtime || path.count >= address.sun_path.count {
         log_error("IPC is off: no usable XDG_RUNTIME_DIR.");
         return;
     }
-    memcpy(address.path.data, path.data, path.count);
+    memcpy(address.sun_path.data, path.data, path.count);
     c_path := temp_c_string(path);
 
-    listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    listen_fd = Socket.socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if listen_fd < 0 {
         log_error("IPC is off: no socket.");
         return;
     }
     unlink(c_path);  // Left by one that crashed; the display name is ours now.
     mask := umask(0x3f);  // 0o077: ours alone from the moment it exists.
-    bound := socket_bind(listen_fd, *address, size_of(Sockaddr_Un)) == 0;
+    bound := Socket.bind(listen_fd, xx *address, size_of(Posix.sockaddr_un)) == 0;
     umask(mask);
-    if !bound || socket_listen(listen_fd, 8) != 0 {
+    if !bound || Socket.listen(listen_fd, 8) != 0 {
         log_error("IPC is off: could not listen on %.", path);
         Posix.close(listen_fd);
         listen_fd = -1;
@@ -293,12 +288,12 @@ interpreter_finish :: () {
 
 wake_host :: () {
     one: u64 = 1;
-    libc_write(host_wake_fd, *one, size_of(u64));
+    Posix.write(host_wake_fd, *one, size_of(u64));
 }
 
 drain_eventfd :: () {
     value: u64 = ---;
-    while libc_read(host_wake_fd, *value, size_of(u64)) > 0 {}
+    while Posix.read(host_wake_fd, *value, size_of(u64)) > 0 {}
 }
 
 find_client :: (id: u64) -> *Client {
@@ -591,7 +586,7 @@ wire_decode :: (jl: *Jl, r: *Wire_Reader, depth := 0) -> *Jl_Object {
 
 on_connect :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
     push_context callback_context {
-        client_fd := accept4(listen_fd, null, null, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        client_fd := Socket.accept4(listen_fd, null, null, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if client_fd < 0  return 0;
         // The oldest goes, so clients that never finish cannot fill every place.
         if clients.count >= IPC_MAX_CLIENTS  close_client(clients[0]);
@@ -679,7 +674,7 @@ read_request :: (client: *Client) {
 send_reply :: (client: *Client) {
     while client.sent < client.reply.count {
         // Not write: a client that has gone must not raise SIGPIPE.
-        length := send(client.fd, client.reply.data + client.sent, cast(u64) (client.reply.count - client.sent), MSG_NOSIGNAL);
+        length := Socket.send(client.fd, client.reply.data + client.sent, cast(u64) (client.reply.count - client.sent), MSG_NOSIGNAL);
         if length < 0 {
             error := Posix.errno();
             if error == Posix.EAGAIN || error == Posix.EINTR  return;  // Called again when there is room.
@@ -796,7 +791,7 @@ on_subscriber :: (fd: s32, mask: u32, data: *void) -> s32 #c_call {
 flush_subscriber :: (sub: *Subscriber) {
     sent := 0;
     while sent < sub.pending.count {
-        length := send(sub.fd, sub.pending.data + sent, cast(u64) (sub.pending.count - sent), MSG_NOSIGNAL);
+        length := Socket.send(sub.fd, sub.pending.data + sent, cast(u64) (sub.pending.count - sent), MSG_NOSIGNAL);
         if length < 0 {
             error := Posix.errno();
             if error == Posix.EAGAIN || error == Posix.EINTR  break;
@@ -826,17 +821,12 @@ broadcast :: (event: Ipc_Event, line: string) {
     }
 }
 
-AF_UNIX       :: cast(u16) 1;
-SOCK_STREAM   :: cast(s32) 1;
-SOCK_NONBLOCK :: cast(s32) 0x800;
-SOCK_CLOEXEC  :: cast(s32) 0x80000;
-MSG_NOSIGNAL  :: cast(s32) 0x4000;
 EVENT_READABLE :: cast(u32) 1;
 EVENT_WRITABLE :: cast(u32) 2;
 EVENT_HANGUP :: cast(u32) 4;
 EVENT_ERROR  :: cast(u32) 8;
 
-IPC_MAX_SUBSCRIBERS :: 16;
+IPC_MAX_SUBSCRIBERS :: 32;
 IPC_MAX_SUB_PENDING :: 4096;
 EFD_NONBLOCK :: cast(s32) 0x800;
 EFD_CLOEXEC  :: cast(s32) 0x80000;
@@ -848,19 +838,8 @@ Subscriber :: struct {
     pending: [..] u8;
 }
 
-Sockaddr_Un :: struct {
-    family: u16;
-    path:   [108] u8;
-}
-
+Socket   :: #import "Socket";
+Posix    :: #import "Posix";
 ipc_libc :: #system_library "libc";
-socket        :: (domain: s32, type: s32, protocol: s32) -> s32 #foreign ipc_libc;
-socket_bind   :: (fd: s32, address: *Sockaddr_Un, length: u32) -> s32 #foreign ipc_libc "bind";
-socket_listen :: (fd: s32, backlog: s32) -> s32 #foreign ipc_libc "listen";
-accept4       :: (fd: s32, address: *void, length: *u32, flags: s32) -> s32 #foreign ipc_libc;
-send          :: (fd: s32, data: *void, length: u64, flags: s32) -> s64 #foreign ipc_libc;
-unlink        :: (path: *u8) -> s32 #foreign ipc_libc;
-umask         :: (mask: u32) -> u32 #foreign ipc_libc;
-eventfd       :: (initval: u32, flags: s32) -> s32 #foreign ipc_libc;
-libc_read     :: (fd: s32, buf: *void, count: u64) -> s64 #foreign ipc_libc "read";
-libc_write    :: (fd: s32, buf: *void, count: u64) -> s64 #foreign ipc_libc "write";
+unlink   :: (path: *u8) -> s32 #foreign ipc_libc;
+eventfd  :: (initval: u32, flags: s32) -> s32 #foreign ipc_libc;

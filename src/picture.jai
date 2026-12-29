@@ -13,7 +13,6 @@ set_adaptive_sync :: (state: *wlr_output_state, wlr: *wlr_output, on: bool) {
 set_color_profile :: (output: *Output, path: string) {
     transform: *wlr_color_transform;
     if path {
-        // wlroots 0.20 only applies these in its Vulkan renderer, and needs lcms2.
         if !server.renderer.features.output_color_transform {
             log_error("Color profiles need the Vulkan renderer (WLR_RENDERER=vulkan).");
         } else {

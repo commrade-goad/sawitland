@@ -1,3 +1,4 @@
+;; The stdlib of the Jlisp... please add more if really needed.
 (= map (fn (items f)
   (let out nil)
   (while items

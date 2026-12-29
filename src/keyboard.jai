@@ -330,7 +330,6 @@ clean_mods :: (wlr: *wlr_keyboard) -> u32 {
     return wlr_keyboard_get_modifiers(wlr) & ~cast(u32) (wlr_keyboard_modifier.CAPS | .MOD2);
 }
 
-// MOD in a binding stands for the configured mod key.
 mods_match :: (wanted: u32, mods: u32) -> bool {
     expected := wanted;
     if expected & MOD  expected = (expected & ~MOD) | config.mod;

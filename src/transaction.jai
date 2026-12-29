@@ -1,6 +1,3 @@
-// A relayout is applied in one go, once every visible client has redrawn at its
-// new size (dwl's transaction*). Until then the old contents stay on screen.
-
 TRANSACTION_TIMEOUT_MS :: cast(s32) 100;  // A slow client delays the others by this much at most.
 
 transaction_schedule :: () {

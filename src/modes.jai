@@ -1,5 +1,3 @@
-// The monitor settings about the picture: mode, modeline, subpixel and scale filter.
-
 Scale_Filter :: enum { LINEAR; NEAREST; SMART; }  // SMART is nearest at whole scales.
 
 // Picks what the rule asks for. Returns false if it asks for nothing that can be had.

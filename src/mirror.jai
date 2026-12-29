@@ -1,5 +1,4 @@
-// Output mirroring, as sway's `output mirror` does it: a mirror leaves the layout, so it
-// has no windows, and shows its source's finished frames scaled to fit.
+// Output mirroring
 
 Mirror :: struct {
     source: *Output;
