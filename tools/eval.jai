@@ -1,12 +1,9 @@
 // mandor-jaluk: sends JL to a running sawitland and prints the reply, as swaymsg does for sway.
 // Exits 1 if the code failed, 2 if it could not be sent.
 
-#import "Basic";
-#import "String";
-
 USAGE :: #string END
-usage: mandor-jaluk [-s socket] [-j] [code...]
-       mandor-jaluk [-s socket] [-j] --subscribe events [code... | -]
+usage: mandor-jaluk [-s/--socket socket] [-j] [code...]
+       mandor-jaluk [-s/--socket socket] [-j] --subscribe/-u events [code... | -]
 
   mandor-jaluk '(outputs)'
   mandor-jaluk -j '(tags)'        -j, --json: the value of the code as JSON
@@ -21,9 +18,9 @@ END
 
 main :: () {
     args := get_command_line_arguments();
-    path: string;
+    path:   string;
     events: string;
-    words: [..] string;
+    words:  [..] string;
     from_stdin := false;
     subscribe  := false;
     json       := false;
@@ -34,13 +31,13 @@ main :: () {
         if arg == "-h" || arg == "--help" {
             write_string(USAGE);
             return;
-        } else if arg == "-s" {
+        } else if arg == "-s" || arg == "--socket" {
             index += 1;
-            if index == args.count  fail("-s needs a socket");
+            if index == args.count  fail("-s/--socket needs a socket");
             path = args[index];
-        } else if arg == "--subscribe" {
+        } else if arg == "-u" || arg == "--subscribe" {
             index += 1;
-            if index == args.count  fail("--subscribe needs event names (e.g. status,reload or all)");
+            if index == args.count  fail("-u/--subscribe needs event names (e.g. status,reload or all)");
             subscribe = true;
             events = args[index];
         } else if arg == "-j" || arg == "--json" {
@@ -60,7 +57,7 @@ main :: () {
     } else {
         code = join(..words, separator = " ");
         if from_stdin || !words.count {
-            if !from_stdin && isatty(0) {
+            if !from_stdin && Posix.isatty(0) {
                 write_string(USAGE, to_standard_error = true);
                 exit(2);
             }
@@ -96,33 +93,33 @@ main :: () {
 }
 
 connect_and_send :: (path: string, code: string) -> s32 {
-    address: Sockaddr_Un;
-    address.family = AF_UNIX;
-    if path.count >= address.path.count  fail("the socket path is too long");
-    memcpy(address.path.data, path.data, path.count);
+    address: Posix.sockaddr_un;
+    address.sun_family = Posix.AF_UNIX;
+    if path.count >= address.sun_path.count  fail("the socket path is too long");
+    memcpy(address.sun_path.data, path.data, path.count);
 
     fd := socket(AF_UNIX, SOCK_STREAM, 0);
-    if fd < 0 || connect(fd, *address, size_of(Sockaddr_Un)) != 0  fail(tprint("cannot connect to %", path));
+    if fd < 0 || connect(fd, xx *address, size_of(Posix.sockaddr_un)) != 0  fail(tprint("cannot connect to %", path));
 
     sent := 0;
     while sent < code.count {
-        length := send(fd, code.data + sent, cast(u64) (code.count - sent), MSG_NOSIGNAL);
+        length := send(fd, code.data + sent, cast(u64) (code.count - sent), Posix.MSG_NOSIGNAL);
         if length <= 0  break;  // sawitland hangs up on a request that is too long.
         sent += length;
     }
-    shutdown(fd, SHUT_WR);  // Tells sawitland that this is all of it.
+    shutdown(fd, Posix.SHUT_WR);  // Tells sawitland that this is all of it.
     return fd;
 }
 
 exchange :: (path: string, code: string) -> string {
     fd := connect_and_send(path, code);
-    defer close(fd);
+    defer Posix.close(fd);
     return read_all(fd);
 }
 
 run_query :: (path: string, code: string, last: *string, has_last: *bool) {
     reply := exchange(path, code);
-    if !reply  fail("sawitland closed the connection without a reply (is the code over 64 KB?)");
+    if !reply  fail("sawitland closed the connection without a reply.");
 
     failed := begins_with(reply, "error: ") || contains(reply, "\nerror: ");
     if failed {
@@ -143,7 +140,7 @@ run_query :: (path: string, code: string, last: *string, has_last: *bool) {
 
 subscribe_stream :: (path: string, request: string, code: string) {
     fd := connect_and_send(path, request);
-    defer close(fd);
+    defer Posix.close(fd);
 
     buffer: [4096] u8 = ---;
     first_line: [..] u8;
@@ -154,7 +151,7 @@ subscribe_stream :: (path: string, request: string, code: string) {
     defer free(last);
 
     while true {
-        length := read(fd, buffer.data, buffer.count);
+        length := Posix.read(fd, buffer.data, buffer.count);
         if length <= 0  break;
 
         if !checked {
@@ -207,7 +204,7 @@ read_all :: (fd: s32) -> string {
     builder: String_Builder;
     buffer: [4096] u8 = ---;
     while true {
-        length := read(fd, buffer.data, buffer.count);
+        length := Posix.read(fd, buffer.data, buffer.count);
         if length <= 0  break;
         append(*builder, buffer.data, length);
     }
@@ -215,7 +212,7 @@ read_all :: (fd: s32) -> string {
 }
 
 environment :: (name: string) -> string {
-    value := getenv(temp_c_string(name));
+    value := Posix.getenv(temp_c_string(name));
     return ifx value then to_string(value) else "";
 }
 
@@ -224,22 +221,7 @@ fail :: (message: string) {
     exit(2);
 }
 
-AF_UNIX      :: cast(u16) 1;
-SOCK_STREAM  :: cast(s32) 1;
-SHUT_WR      :: cast(s32) 1;
-MSG_NOSIGNAL :: cast(s32) 0x4000;
-
-Sockaddr_Un :: struct {
-    family: u16;
-    path:   [108] u8;
-}
-
-libc     :: #system_library "libc";
-socket   :: (domain: s32, type: s32, protocol: s32) -> s32 #foreign libc;
-connect  :: (fd: s32, address: *Sockaddr_Un, length: u32) -> s32 #foreign libc;
-send     :: (fd: s32, data: *void, length: u64, flags: s32) -> s64 #foreign libc;
-shutdown :: (fd: s32, how: s32) -> s32 #foreign libc;
-read     :: (fd: s32, data: *void, length: u64) -> s64 #foreign libc;
-close    :: (fd: s32) -> s32 #foreign libc;
-isatty   :: (fd: s32) -> s32 #foreign libc;
-getenv   :: (name: *u8) -> *u8 #foreign libc;
+#import "Basic";
+#import "String";
+#import "Socket";
+Posix :: #import "POSIX";

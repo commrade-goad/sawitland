@@ -1,5 +1,3 @@
-// Layout math only; knows nothing about Wayland.
-
 Rect :: struct {
     x, y, width, height: s32;
 }

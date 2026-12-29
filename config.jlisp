@@ -8,7 +8,7 @@
 ; and ::...:: is a raw string with no escapes.
 ; A color is 0xRRGGBBAA, or "RRGGBB" / "#RRGGBBAA" as a string.
 
-; Start from nothing: what is bound below is all there is, number keys included.
+;; Unbind all the key (default key, etc on reload)
 (unbind-all)
 
 ;; Programs

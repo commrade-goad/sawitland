@@ -135,7 +135,6 @@ find_header :: (dirs: [] string, header: string) -> string {
 }
 
 get_project_root :: () -> string {
-    // #filepath is modules/Wlroots/ here.
     path := #filepath;
     return slice(path, 0, path.count - "modules/Wlroots/".count);
 }
