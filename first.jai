@@ -1,11 +1,11 @@
 // Build script the available flag are [ release, bindings, vendor, install, noctl, computer_use, prefix=DIR ]
-// release      -> install using .OPTIMIZED or -O2
+// release      -> build using .OPTIMIZED or -O2
 // bindings     -> rebuilt the bindings
 // vendor       -> fetch the wlroots deps and built them if not yet
 // install      -> install to prefix= default: $HOME/.local (will drop sawitland, mandor-jaluk, and libs its needed)
-// noctl        -> only build the compositor only (mandor-jaluk will not be rebuilt)
+// noctl        -> only build the compositor (mandor-jaluk will not be rebuilt or built at all)
 // computer_use -> will include the computer_use config and command (so you can controll the compositor mouse,
-//                 keyboard, etc from the IPC channel (not safe do it with your own risk!))
+//                 keyboard, etc from the IPC channel (not safe do it with your own risk))
 // prefix=DIR   -> dont need explanation does it???
 
 WLROOTS_GIT :: "https://gitlab.freedesktop.org/wlroots/wlroots.git";

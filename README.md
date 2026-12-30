@@ -2,7 +2,7 @@
 
 # sawitland
 
-A small tiling Wayland compositor written in Jai on wlroots 0.20, configured in JL (a small Lisp) with live IPC via `mandor-jaluk`.
+A tiling Wayland compositor written in Jai using wlroots, configured in JL (a small Lisp) with live IPC via `mandor-jaluk`.
 
 ## Contents
 
@@ -34,7 +34,7 @@ jaic first.jai - bindings   # regenerate wlroots bindings
 jaic first.jai - vendor     # clone and build wlroots into third_party/ first
 jaic first.jai - install    # install into ~/.local (or add prefix=DIR)
 ./build/sawitland -s foot
-
+# for all the refs please look at the header of the first.jai file
 ```
 
 ### Installing
@@ -292,7 +292,7 @@ Colors are `0xRRGGBBAA`; `set` also accepts `"RRGGBB"` and `"#RRGGBBAA"`.
 
 ## FAQ
 
-* **Blur / rounded corners / animations?** Ya ndak tahu, kok tanya saya.
+* **Blur / rounded corners / animations?** Ya ndak tahu, kok tanya saya. But fr no.... its too complicated.
 
 ## Acknowledgements
 
