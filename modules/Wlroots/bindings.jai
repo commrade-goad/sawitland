@@ -15513,6 +15513,103 @@ wlr_ext_data_control_device_v1 :: struct {
 }
 wlr_ext_data_control_manager_v1_create :: (display: *wl_display, version: u32) -> *wlr_ext_data_control_manager_v1 #c_call #foreign libwlroots_0_20;
 wlr_ext_data_control_device_v1_destroy :: (device: *wlr_ext_data_control_device_v1) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_v1_request_type :: enum u32 {
+ CREATE_WORKSPACE :: cast(u32) (0);
+ WLR_EXT_WORKSPACE_V1_REQUEST_CREATE_WORKSPACE :: CREATE_WORKSPACE;
+ ACTIVATE :: cast(u32) (1);
+ WLR_EXT_WORKSPACE_V1_REQUEST_ACTIVATE :: ACTIVATE;
+ DEACTIVATE :: cast(u32) (2);
+ WLR_EXT_WORKSPACE_V1_REQUEST_DEACTIVATE :: DEACTIVATE;
+ ASSIGN :: cast(u32) (3);
+ WLR_EXT_WORKSPACE_V1_REQUEST_ASSIGN :: ASSIGN;
+ REMOVE :: cast(u32) (4);
+ WLR_EXT_WORKSPACE_V1_REQUEST_REMOVE :: REMOVE;
+}
+wlr_ext_workspace_v1_request :: struct {
+ type: wlr_ext_workspace_v1_request_type #align 8;
+ link: wl_list; // wlr_ext_workspace_manager_v1_resource.requests
+ using anonymous_0: union {
+  create_workspace: struct {
+   name: *u8 #align 8;
+   group: *wlr_ext_workspace_group_handle_v1; // NULL if destroyed
+  } #align 8;
+  activate: struct {
+   workspace: *wlr_ext_workspace_handle_v1 #align 8; // NULL if destroyed
+  };
+  deactivate: struct {
+   workspace: *wlr_ext_workspace_handle_v1 #align 8; // NULL if destroyed
+  };
+  assign: struct {
+   workspace: *wlr_ext_workspace_handle_v1 #align 8; // NULL if destroyed
+   group: *wlr_ext_workspace_group_handle_v1; // NULL if destroyed
+  };
+  _remove: struct {
+   workspace: *wlr_ext_workspace_handle_v1 #align 8; // NULL if destroyed
+  };
+ };
+}
+wlr_ext_workspace_v1_commit_event :: struct {
+ requests: *wl_list #align 8; // wlr_ext_workspace_v1_request.link
+}
+wlr_ext_workspace_manager_v1 :: struct {
+ global: *wl_global #align 8;
+ groups: wl_list; // wlr_ext_workspace_group_handle_v1.link
+ workspaces: wl_list; // wlr_ext_workspace_handle_v1.link
+ events: struct {
+  commit: wl_signal #align 8; // [wlr_ext_workspace_v1_commit_event]
+  destroy: wl_signal;
+ };
+ data: *void;
+ WLR_PRIVATE: struct {
+  resources: wl_list #align 8; // wlr_ext_workspace_manager_v1_resource.link
+  idle_source: *wl_event_source;
+  event_loop: *wl_event_loop;
+  display_destroy: wl_listener;
+ };
+}
+wlr_ext_workspace_group_handle_v1 :: struct {
+ manager: *wlr_ext_workspace_manager_v1 #align 8;
+ caps: u32; // `ext_workspace_group_handle_v1_group_capabilities`
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ link: wl_list; // wlr_ext_workspace_manager_v1.groups
+ data: *void;
+ WLR_PRIVATE: struct {
+  outputs: wl_list #align 8; // wlr_ext_workspace_v1_group_output.link
+  resources: wl_list; // wlr_ext_workspace_manager_v1_resource.link
+ };
+}
+wlr_ext_workspace_handle_v1 :: struct {
+ manager: *wlr_ext_workspace_manager_v1 #align 8;
+ group: *wlr_ext_workspace_group_handle_v1; // May be NULL
+ id: *u8;
+ name: *u8;
+ coordinates: wl_array;
+ caps: u32; // `ext_workspace_handle_v1_workspace_capabilities`
+ state: u32; // `ext_workspace_handle_v1_state`
+ events: struct {
+  destroy: wl_signal #align 8;
+ };
+ link: wl_list; // wlr_ext_workspace_manager_v1.workspaces
+ data: *void;
+ WLR_PRIVATE: struct {
+  resources: wl_list #align 8; // wlr_ext_workspace_v1_resource.link
+ };
+}
+wlr_ext_workspace_manager_v1_create :: (display: *wl_display, version: u32) -> *wlr_ext_workspace_manager_v1 #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_group_handle_v1_create :: (manager: *wlr_ext_workspace_manager_v1, caps: u32) -> *wlr_ext_workspace_group_handle_v1 #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_group_handle_v1_destroy :: (group: *wlr_ext_workspace_group_handle_v1) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_group_handle_v1_output_enter :: (group: *wlr_ext_workspace_group_handle_v1, output: *wlr_output) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_group_handle_v1_output_leave :: (group: *wlr_ext_workspace_group_handle_v1, output: *wlr_output) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_create :: (manager: *wlr_ext_workspace_manager_v1, id: *u8, caps: u32) -> *wlr_ext_workspace_handle_v1 #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_destroy :: (workspace: *wlr_ext_workspace_handle_v1) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_group :: (workspace: *wlr_ext_workspace_handle_v1, group: *wlr_ext_workspace_group_handle_v1) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_name :: (workspace: *wlr_ext_workspace_handle_v1, name: *u8) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_coordinates :: (workspace: *wlr_ext_workspace_handle_v1, coords: *u32, coords_len: u64) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_active :: (workspace: *wlr_ext_workspace_handle_v1, enabled: bool) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_urgent :: (workspace: *wlr_ext_workspace_handle_v1, enabled: bool) -> void #c_call #foreign libwlroots_0_20;
+wlr_ext_workspace_handle_v1_set_hidden :: (workspace: *wlr_ext_workspace_handle_v1, enabled: bool) -> void #c_call #foreign libwlroots_0_20;
 wlr_gamma_control_manager_v1 :: struct {
  global: *wl_global #align 8;
  controls: wl_list; // wlr_gamma_control_v1.link
@@ -22290,6 +22387,42 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_ext_data_control_device_v1, "selection_offer_resource") == 40);
 #assert(offset_of(wlr_ext_data_control_device_v1, "primary_selection_offer_resource") == 48);
 #assert(offset_of(wlr_ext_data_control_device_v1, "WLR_PRIVATE") == 56);
+#assert(size_of(wlr_ext_workspace_v1_request) == 40);
+#assert(align_of(wlr_ext_workspace_v1_request) == 8);
+#assert(offset_of(wlr_ext_workspace_v1_request, "type") == 0);
+#assert(offset_of(wlr_ext_workspace_v1_request, "link") == 8);
+#assert(size_of(wlr_ext_workspace_v1_commit_event) == 8);
+#assert(align_of(wlr_ext_workspace_v1_commit_event) == 8);
+#assert(offset_of(wlr_ext_workspace_v1_commit_event, "requests") == 0);
+#assert(size_of(wlr_ext_workspace_manager_v1) == 136);
+#assert(align_of(wlr_ext_workspace_manager_v1) == 8);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "global") == 0);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "groups") == 8);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "workspaces") == 24);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "events") == 40);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "data") == 72);
+#assert(offset_of(wlr_ext_workspace_manager_v1, "WLR_PRIVATE") == 80);
+#assert(size_of(wlr_ext_workspace_group_handle_v1) == 88);
+#assert(align_of(wlr_ext_workspace_group_handle_v1) == 8);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "manager") == 0);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "caps") == 8);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "events") == 16);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "link") == 32);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "data") == 48);
+#assert(offset_of(wlr_ext_workspace_group_handle_v1, "WLR_PRIVATE") == 56);
+#assert(size_of(wlr_ext_workspace_handle_v1) == 120);
+#assert(align_of(wlr_ext_workspace_handle_v1) == 8);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "manager") == 0);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "group") == 8);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "id") == 16);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "name") == 24);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "coordinates") == 32);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "caps") == 56);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "state") == 60);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "events") == 64);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "link") == 80);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "data") == 96);
+#assert(offset_of(wlr_ext_workspace_handle_v1, "WLR_PRIVATE") == 104);
 #assert(size_of(wlr_gamma_control_manager_v1) == 96);
 #assert(align_of(wlr_gamma_control_manager_v1) == 8);
 #assert(offset_of(wlr_gamma_control_manager_v1, "global") == 0);

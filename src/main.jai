@@ -1,4 +1,4 @@
-VERSION :: "0.0.8";
+VERSION :: "0.0.9";
 
 main :: () {
     startup_command, config_file: string;
@@ -45,6 +45,7 @@ Posix :: #import "POSIX";
 #load "tablet.jai";
 #load "color.jai";
 #load "taskbar.jai";
+#load "workspace.jai";
 #load "view.jai";
 #load "client.jai";
 #load "xwayland.jai";

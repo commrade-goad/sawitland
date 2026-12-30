@@ -167,6 +167,7 @@ server_init :: () -> bool {
     gestures_init();
     touch_init();
     taskbar_init();
+    workspace_init();
     tablets_init();
     color_init();
     output_manager_init();
@@ -230,6 +231,7 @@ server_finish :: () {
     idle_finish();
     output_manager_finish();
     protocols_finish();
+    workspace_finish();
     unlisten(*renderer_lost);
 
     remove_keyboard(group_keyboard);

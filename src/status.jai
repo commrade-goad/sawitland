@@ -26,6 +26,7 @@ on_status_idle :: (_: *void) #c_call {
     push_context callback_context {
         server.status_idle = null;
         taskbar_sync();
+        workspace_sync();
 
         now := compute_state_hashes();
         events: Ipc_Event;

@@ -80,6 +80,7 @@ apply_config :: (old: *Config) {
     focused := focused_view();
     for server.views  set_border_color(it, it == focused);
 
+    print_status();  // `tag-count` may have changed what bars should show.
     reconfigure_input();
     map_input_to_outputs();
     if old.cursor_size != config.cursor_size || old.cursor_theme != config.cursor_theme  load_cursor_theme();

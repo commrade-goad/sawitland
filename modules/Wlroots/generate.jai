@@ -14,6 +14,7 @@ WLROOTS_HEADERS :: string.[
     "wlr/types/wlr_cursor.h",
     "wlr/types/wlr_export_dmabuf_v1.h",
     "wlr/types/wlr_ext_data_control_v1.h",
+    "wlr/types/wlr_ext_workspace_v1.h", // workspace
     "wlr/types/wlr_gamma_control_v1.h",
     "wlr/types/wlr_server_decoration.h",
     "wlr/types/wlr_data_control_v1.h",

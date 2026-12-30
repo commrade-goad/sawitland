@@ -40,15 +40,16 @@ Output :: struct {
     mfact:   float;
     nmaster: int;
 
-    layer_surfaces: [..] *Layer_Surface;
-    lock_surface:   *wlr_session_lock_surface_v1;
+    layer_surfaces:    [..] *Layer_Surface;
+    lock_surface:      *wlr_session_lock_surface_v1;
     asleep:            bool;  // Turned off by output power management, but still in the layout.
     rule_stale:        bool;  // Its settings changed while it was off.
     power_off_timer:   *wl_event_source;
     power_off_pending: bool;
     mirror:            Mirror;
-    scale_filter:   Scale_Filter;
-    color_transform: *wlr_color_transform;  // From the rule's ICC profile.
+    scale_filter:      Scale_Filter;
+    color_transform:   *wlr_color_transform;  // From the rule's ICC profile.
+    workspaces:        Output_Workspaces;
 
     frame, request_state, destroy: Listener;
 }
@@ -321,6 +322,7 @@ on_output_destroy :: (output: *Output, _: *void) {
     }
     output.power_off_pending = false;
     unlisten(*output.frame, *output.request_state, *output.destroy);
+    workspace_output_destroy(output);
     array_ordered_remove_by_value(*server.outputs, output);
 
     stop_mirroring(output, false);
