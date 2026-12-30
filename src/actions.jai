@@ -149,6 +149,7 @@ view_occupied :: (argument: Argument) {
 
     occupied: u32;
     for server.views  if it.output == output  occupied |= it.tags;
+    occupied &= active_tag_mask();
 
     direction := ifx argument.i < 0 then -1 else 1;
     remaining := abs(argument.i);
@@ -169,18 +170,20 @@ view_tags :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;
     // 0 goes back to the previous tags.
-    tags := cast(u32) argument.i;
-    if tags == output.tags  return;
+    raw  := cast(u32) argument.i;
+    mask := active_tag_mask();
+    tags := ifx raw then raw & mask else output.previous_tags & mask;
+    if !tags || tags == output.tags  return;
     output.tags, output.previous_tags = output.previous_tags, output.tags;
-    if tags  output.tags = tags;
+    output.tags = tags;
     refresh(output);
 }
 
 toggle_view_tags :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;
-    tags := output.tags ^ cast(u32) argument.i;
-    if !tags  return;
+    tags := output.tags ^ (cast(u32) argument.i & active_tag_mask());
+    if !tags || tags == output.tags  return;
     output.tags = tags;
     refresh(output);
 }
@@ -188,15 +191,17 @@ toggle_view_tags :: (argument: Argument) {
 tag_focused :: (argument: Argument) {
     view := focused_view();
     if !view  return;
-    view.tags = xx argument.i;
+    tags := cast(u32) argument.i & active_tag_mask();
+    if !tags  return;
+    view.tags = tags;
     refresh(view.output);
 }
 
 toggle_focused_tag :: (argument: Argument) {
     view := focused_view();
     if !view  return;
-    tags := view.tags ^ cast(u32) argument.i;
-    if !tags  return;
+    tags := view.tags ^ (cast(u32) argument.i & active_tag_mask());
+    if !tags || tags == view.tags  return;
     view.tags = tags;
     refresh(view.output);
 }
@@ -220,6 +225,10 @@ move_to_output :: (argument: Argument) {
 }
 
 #scope_file
+
+active_tag_mask :: () -> u32 {
+    return (cast(u32) 1 << cast(u32) config.tag_count) - 1;
+}
 
 refresh :: (output: *Output) {
     arrange(output);

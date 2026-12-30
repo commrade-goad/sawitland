@@ -728,7 +728,8 @@ native_locked_action :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 }
 
 native_reload :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
-    reload();
+    ok, error := reload();
+    if !ok  jl_fail(jl, "%", error);
     return jl_nil(jl);
 }
 

@@ -40,7 +40,7 @@ config_watch_finish :: () {
     watch_close(*watch);
 }
 
-reload :: () {
+reload :: () -> bool, string {
     watch_clear(*watch);
     loaded := default_config();
     ok, error := config_load(config_path, *loaded, *watch);
@@ -51,7 +51,7 @@ reload :: () {
             .RELOAD_FAILED,
             tprint("reload_failed: %\n", replace(error, "\n", "|> "))
         );
-        return;
+        return false, error;
     }
 
     old := config;
@@ -61,6 +61,7 @@ reload :: () {
     log("Reloaded %.", config_path);
     ipc_notify(.RELOAD);
     run_execs();
+    return true, "";
 }
 
 // Runs what config.jlisp asked for with (exec ...) and (exec-once ...).
@@ -81,6 +82,20 @@ apply_config :: (old: *Config) {
         wlr_scene_rect_set_color(it.fullscreen_background, *config.fullscreen_color);
     }
     lock_set_color();
+    if config.tag_count < old.tag_count {
+        mask := (cast(u32) 1 << cast(u32) config.tag_count) - 1;
+        last := cast(u32) 1 << cast(u32) (config.tag_count - 1);
+        for server.views {
+            kept := it.tags & mask;
+            it.tags = ifx kept then kept else last;
+        }
+        for server.outputs {
+            kept := it.tags & mask;
+            it.tags = ifx kept then kept else last;
+            it.previous_tags &= mask;
+        }
+        focus_top();
+    }
     focused := focused_view();
     for server.views  set_border_color(it, it == focused);
 

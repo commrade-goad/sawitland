@@ -181,10 +181,8 @@ config_define_running :: (jl: *Jl) {
 
 // Runs the action `name`, taking what a binding would.
 config_run_action :: (jl: *Jl, name: *Jl_Object, args: *Jl_Object) {
-    scratch: Config;  // Holds the copy of a command.
-    defer destroy_config(*scratch);
     rest := jl_cons(jl, name, args);
-    action, argument := parse_action(jl, *scratch, *rest, false);
+    action, argument := parse_action(jl, null, *rest, false);
     if !jl.failed && !jl_is_nil(rest)  jl_fail(jl, "too many arguments");
     if !jl.failed  action(argument);
 }
@@ -732,22 +730,29 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
     value := jl_next_arg(jl, args);
     if jl.failed  return action, argument;
 
+    // When `c` is null (one-shot IPC calls), borrow strings from JL and use live `tag_count`.
+    tag_count := ifx c then c.tag_count else config.tag_count;
     if kind == {
-        case .COMMAND;  argument.command = keep(c, jl_to_string(jl, value));
+        case .COMMAND;
+            text := jl_to_string(jl, value);
+            argument.command = ifx c then keep(c, text) else text;
         case .STEP;     argument.i = xx number(jl, value, -100, 100);
         case .AMOUNT;   argument.f = xx number(jl, value, -1, 1);
         case .LAYOUT;
             argument.i = choice(jl, value, LAYOUTS);
         case .VIEW_TAG; #through;
         case .TAG;
-            if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, MAX_TAGS) - 1);
-            else if jl_to_string(jl, value) == "all"  argument.i = (1 << MAX_TAGS) - 1;
-            else  jl_fail(jl, "a tag is 1 to % or \"all\"", MAX_TAGS);
+            if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, xx tag_count) - 1);
+            else if jl_to_string(jl, value) == "all"  argument.i = (1 << tag_count) - 1;
+            else  jl_fail(jl, "a tag is 1 to % or \"all\"", tag_count);
         case .DIRECTION;
             argument.i = choice(jl, value, DIRECTIONS);
         case .POWER;
             argument.i = choice(jl, value, POWER_STATES);
-            if !jl_is_nil(args.*)  argument.command = keep(c, jl_to_string(jl, jl_next_arg(jl, args)));
+            if !jl_is_nil(args.*) {
+                text := jl_to_string(jl, jl_next_arg(jl, args));
+                argument.command = ifx c then keep(c, text) else text;
+            }
     }
     return action, argument;
 }
