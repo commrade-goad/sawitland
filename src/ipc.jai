@@ -5,14 +5,15 @@ HOST_MAX_STEPS  :: 200_000;     // Runs on the compositor thread for single nati
 IPC_MAX_REPLY   :: 1 << 20;
 
 Ipc_Event :: enum_flags u32 {
-    TAGS;    // Output selection, output tags, view tags/count/urgency/sticky.
-    FOCUS;   // Focused view, title, app-id, fullscreen, floating.
-    LAYOUT;  // Output layout, mfact, nmaster.
-    RELOAD;  // Config reloaded.
+    TAGS;          // Output selection, output tags, view tags/count/urgency/sticky.
+    FOCUS;         // Focused view, title, app-id, fullscreen, floating.
+    LAYOUT;        // Output layout, mfact, nmaster.
+    RELOAD;        // Config reloaded.
+    RELOAD_FAILED; // Config reload failed with error.
 }
 
-STATUS_EVENTS :: Ipc_Event.TAGS | .FOCUS | .LAYOUT;
-ALL_EVENTS    :: STATUS_EVENTS | .RELOAD;
+STATUS_EVENTS :: Ipc_Event.TAGS | .FOCUS  | .LAYOUT;
+ALL_EVENTS    :: STATUS_EVENTS  | .RELOAD | .RELOAD_FAILED;
 
 ipc_init :: (display_name: string) {
     runtime := environment("XDG_RUNTIME_DIR");
@@ -70,12 +71,14 @@ ipc_finish :: () {
     interpreter_finish();
 }
 
-ipc_notify :: (events: Ipc_Event) {
+// NOTE: please make sure custom_msg here if you use it end with '\n' and also start with lets say 'reload_failed: <msg_here>'
+ipc_notify :: (events: Ipc_Event, custom_msg := "") {
     if listen_fd < 0 || !subscribers.count  return;
-    if events & .TAGS    broadcast(.TAGS,   "tags\n");
-    if events & .FOCUS   broadcast(.FOCUS,  "focus\n");
-    if events & .LAYOUT  broadcast(.LAYOUT, "layout\n");
-    if events & .RELOAD  broadcast(.RELOAD, "reload\n");
+    if events & .TAGS          broadcast(.TAGS,          "tags\n");
+    if events & .FOCUS         broadcast(.FOCUS,         "focus\n");
+    if events & .LAYOUT        broadcast(.LAYOUT,        "layout\n");
+    if events & .RELOAD        broadcast(.RELOAD,        "reload\n");
+    if events & .RELOAD_FAILED broadcast(.RELOAD_FAILED, ifx custom_msg.count > 0 then custom_msg else "reload_failed\n");
 }
 
 ipc_forward :: (jl: *Jl, name: string, args: *Jl_Object) -> *Jl_Object {
@@ -738,13 +741,14 @@ parse_subscribe_mask :: (text: string) -> Ipc_Event, string {
         name := parts[it];
         if !name  continue;
         if name == {
-            case "tags";    mask |= .TAGS;
-            case "focus";   mask |= .FOCUS;
-            case "layout";  mask |= .LAYOUT;
-            case "status";  mask |= STATUS_EVENTS;
-            case "reload";  mask |= .RELOAD;
-            case "all";     mask |= ALL_EVENTS;
-            case;           return 0, tprint("error: unknown event '%'\n", name);
+            case "tags";          mask |= .TAGS;
+            case "focus";         mask |= .FOCUS;
+            case "layout";        mask |= .LAYOUT;
+            case "status";        mask |= STATUS_EVENTS;
+            case "reload";        mask |= .RELOAD;
+            case "reload_failed"; mask |= .RELOAD_FAILED;
+            case "all";           mask |= ALL_EVENTS;
+            case;                 return 0, tprint("error: unknown event '%'\n", name);
         }
     }
     if !mask  return ALL_EVENTS, "";

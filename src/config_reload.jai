@@ -47,6 +47,10 @@ reload :: () {
     if !ok {
         destroy_config(*loaded);
         log_error("Config not reloaded. %", error);
+        ipc_notify(
+            .RELOAD_FAILED,
+            tprint("reload_failed: %\n", replace(error, "\n", "|> "))
+        );
         return;
     }
 
