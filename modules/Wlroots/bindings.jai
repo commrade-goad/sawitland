@@ -446,7 +446,7 @@ DRM_MODE_TYPE_DEFAULT :: 1<<4; // deprecated
 DRM_MODE_TYPE_USERDEF :: 1<<5;
 DRM_MODE_TYPE_DRIVER :: 1<<6;
 DRM_MODE_TYPE_ALL :: 104;
-// Video mode flags bit compatible with the xrandr RR_ definitions (bits 0-13)
+// bit compatible with the xrandr RR_ definitions (bits 0-13)
 //
 // ABI warning: Existing userspace really expects the mode flags to match the xrandr definitions.
 // Any changes that don't match the xrandr definitions will likely need a new client cap or some
@@ -498,7 +498,7 @@ DRM_MODE_FLAG_PIC_AR_16_9 :: DRM_MODE_PICTURE_ASPECT_16_9<<19;
 DRM_MODE_FLAG_PIC_AR_64_27 :: DRM_MODE_PICTURE_ASPECT_64_27<<19;
 DRM_MODE_FLAG_PIC_AR_256_135 :: DRM_MODE_PICTURE_ASPECT_256_135<<19;
 DRM_MODE_FLAG_ALL :: 521215;
-// DPMS flags bit compatible with the xorg definitions.
+// bit compatible with the xorg definitions.
 DRM_MODE_DPMS_ON :: 0x0;
 DRM_MODE_DPMS_STANDBY :: 1;
 DRM_MODE_DPMS_SUSPEND :: 2;
@@ -729,14 +729,6 @@ XKB_MOD_NAME_MOD2 :: "Mod2";
 XKB_MOD_NAME_MOD3 :: "Mod3";
 XKB_MOD_NAME_MOD4 :: "Mod4";
 XKB_MOD_NAME_MOD5 :: "Mod5";
-// Common [*virtual* modifiers][virtual modifiers], encoded in [xkeyboard-config] in the [compat]
-// and [symbols] files. They have been stable since the beginning of the project and are unlikely to
-// ever change.
-//
-// [virtual modifiers]: `virtual-modifier-def` [xkeyboard-config]:
-// https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config [compat]:
-// `the-xkb_compat-section` [symbols]: `the-xkb_symbols-section`
-//
 // **Since:** 1.8.0
 XKB_VMOD_NAME_ALT :: "Alt";
 // **Since:** 1.8.0
@@ -753,12 +745,6 @@ XKB_VMOD_NAME_NUM :: "NumLock";
 XKB_VMOD_NAME_SCROLL :: "ScrollLock";
 // **Since:** 1.8.0
 XKB_VMOD_NAME_SUPER :: "Super";
-// Usual [*virtual* modifiers][virtual modifiers] mappings to [*real* modifiers][real modifiers].
-//
-// **Deprecated:** Use `virtual-modifier-names` instead
-//
-// [virtual modifiers]: `virtual-modifier-def` [real modifiers]: `real-modifier-def`
-//
 // Usual [*real* modifier][real modifier] for the [*virtual* modifier][virtual modifier] `Alt`.
 //
 // **Deprecated:** Use `::XKB_VMOD_NAME_ALT` instead.
@@ -3090,7 +3076,7 @@ XKB_KEY_XF86RFKill :: 0x1008ffb5; // Toggle radios on/off
 XKB_KEY_XF86AudioPreset :: 0x1008ffb6; // Select equalizer preset, e.g. theatre-mode
 XKB_KEY_XF86RotationLockToggle :: 0x1008ffb7; // Toggle screen rotation lock on/off
 XKB_KEY_XF86FullScreen :: 0x1008ffb8; // Toggle fullscreen
-// Keys for special action keys (hot keys) Virtual terminals on some operating systems
+// Virtual terminals on some operating systems
 XKB_KEY_XF86Switch_VT_1 :: 0x1008fe01;
 XKB_KEY_XF86Switch_VT_2 :: 0x1008fe02;
 XKB_KEY_XF86Switch_VT_3 :: 0x1008fe03;

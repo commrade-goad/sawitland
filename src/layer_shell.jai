@@ -86,8 +86,12 @@ on_layer_commit :: (layer: *Layer_Surface, _: *void) {
         wlr_scene_node_reparent(*layer.scene.tree.node, parent);
         wlr_scene_node_reparent(*layer.popups.node, popup_layer_of(layer.wlr.current.layer));
     }
+
+    old_layout := layer.output.usable;
     arrange_layer_surfaces(layer.output);
-    arrange(layer.output);
+    if layer.output.usable != old_layout {
+        arrange(layer.output);
+    }
 
     if server.focused_layer == layer && layer.wlr.current.keyboard_interactive == .NONE {
         server.focused_layer = null;
@@ -101,6 +105,8 @@ on_layer_map :: (layer: *Layer_Surface, _: *void) {
     if current.keyboard_interactive == .EXCLUSIVE && cast(u32) current.layer >= cast(u32) zwlr_layer_shell_v1_layer.TOP {
         focus_layer(layer);
     }
+    arrange_layer_surfaces(layer.output);
+    arrange(layer.output);
     pointer_refocus();
 }
 
@@ -112,10 +118,12 @@ on_layer_unmap :: (layer: *Layer_Surface, _: *void) {
     if output {
         index := -1;
         for output.layer_surfaces  if it == layer  index = it_index;
-        array_ordered_remove_by_index(*output.layer_surfaces, index);
-        arrange_layer_surfaces(output);
-        arrange(output);
-        array_insert_at(*output.layer_surfaces, layer, index);
+        if index >= 0 {
+            array_ordered_remove_by_index(*output.layer_surfaces, index);
+            arrange_layer_surfaces(output);
+            arrange(layer.output);
+            array_insert_at(*output.layer_surfaces, layer, index);
+        }
     }
 
     if server.focused_layer == layer {
@@ -136,4 +144,10 @@ on_layer_destroy :: (layer: *Layer_Surface, _: *void) {
         arrange(output);
     }
     free(layer);
+}
+
+#scope_file
+
+operator == :: (a: Rect, b: Rect) -> bool {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
 }
