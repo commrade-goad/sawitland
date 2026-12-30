@@ -190,6 +190,7 @@ xcb_flush                :: (c: *xcb_connection_t) -> s32 #c_call #foreign libxc
 xcb_disconnect           :: (c: *xcb_connection_t) #c_call #foreign libxcb;
 
 xwayland_allow_local_root :: () {
+    Posix.setenv("DISPLAY", xwayland.display_name, 1);
     conn := xcb_connect(xwayland.display_name, null);
     if !conn || xcb_connection_has_error(conn) {
         log_error("xwayland: xcb_connect failed for %", to_string(xwayland.display_name));
