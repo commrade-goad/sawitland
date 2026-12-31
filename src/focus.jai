@@ -103,17 +103,17 @@ set_border_color :: (view: *View, focused: bool) {
     for view.borders  wlr_scene_rect_set_color(it, *color);
 }
 
-send_keyboard_enter :: (surface: *wlr_surface) {
+send_keyboard_enter :: (surface: *wlr_surface, include_keys := true) {
     wlr := wlr_seat_get_keyboard(server.seat);
     keyboard := keyboard_from_wlr(wlr);
-    if wlr && keyboard {
+    if wlr && include_keys && keyboard {
         wlr_seat_keyboard_notify_enter(server.seat, surface, keyboard.seat_keys.data,
                                        xx keyboard.seat_keys.count, *wlr.modifiers);
-    } else if wlr {
+    } else if wlr && include_keys {
         wlr_seat_keyboard_notify_enter(server.seat, surface, wlr.keycodes.data,
                                        wlr.num_keycodes, *wlr.modifiers);
     } else {
-        wlr_seat_keyboard_notify_enter(server.seat, surface, null, 0, null);
+        wlr_seat_keyboard_notify_enter(server.seat, surface, null, 0, ifx wlr then *wlr.modifiers else null);
     }
 }
 

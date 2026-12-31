@@ -148,8 +148,7 @@ detach_keyboard :: (input: *Input_Device) {
     keyboard := keyboard_from_wlr(wlr);
     if !keyboard  return;
     // Its releases would no longer be heard.
-    wlr_seat_set_keyboard(server.seat, wlr);
-    for keyboard.seat_keys  wlr_seat_keyboard_notify_key(server.seat, 0, it, xx wl_keyboard_key_state.RELEASED);
+    release_keyboard_keys(keyboard);
     remove_keyboard(keyboard);
     wlr_seat_set_keyboard(server.seat, *server.keyboard_group.keyboard);
 }
@@ -222,6 +221,7 @@ on_key :: (keyboard: *Keyboard, data: *void) {
 
     if pressed {
         if handled  return;
+        if server.locked && outputs_asleep()  return;
         if input_method_forward_key(keyboard, event) {
             array_add_if_unique(*keyboard.ime_keys, event.keycode);
             return;
@@ -336,12 +336,29 @@ mods_match :: (wanted: u32, mods: u32) -> bool {
     return expected == mods;
 }
 
+outputs_asleep :: () -> bool {
+    has_any := false;
+    for server.outputs {
+        if it.asleep || it.power_off_pending  has_any = true;
+        if it.wlr.enabled && !it.asleep && !it.power_off_pending  return false;
+    }
+    return has_any;
+}
+
+release_keyboard_keys :: (keyboard: *Keyboard) {
+    if !server.seat || !keyboard.seat_keys.count || !keyboard.wlr.keymap  return;
+    wlr_seat_set_keyboard(server.seat, keyboard.wlr);
+    for keyboard.seat_keys  wlr_seat_keyboard_notify_key(server.seat, 0, it, xx wl_keyboard_key_state.RELEASED);
+    keyboard.seat_keys.count = 0;
+}
+
 on_keyboard_destroy :: (keyboard: *Keyboard, _: *void) {
     is_group := keyboard == server.group_keyboard;
+    release_keyboard_keys(keyboard);
     remove_keyboard(keyboard);
     if is_group {
         server.group_keyboard = null;
-    } else if server.keyboard_group {
+    } else if server.keyboard_group && server.seat {
         wlr_seat_set_keyboard(server.seat, *server.keyboard_group.keyboard);
     }
 }

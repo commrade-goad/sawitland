@@ -93,7 +93,7 @@ on_new_lock_surface :: (lock: *Session_Lock, data: *void) {
     place_lock_surface(output, wlr);
 
     if output == server.selected_output || !server.seat.keyboard_state.focused_surface {
-        send_keyboard_enter(wlr.surface);
+        send_keyboard_enter(wlr.surface, include_keys = false);
     }
 }
 
@@ -116,7 +116,7 @@ on_lock_surface_destroy :: (surface: *Lock_Surface, _: *void) {
     }
     for server.outputs {
         if it.lock_surface {
-            send_keyboard_enter(it.lock_surface.surface);
+            send_keyboard_enter(it.lock_surface.surface, include_keys = false);
             return;
         }
     }
