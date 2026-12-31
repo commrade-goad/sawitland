@@ -240,6 +240,7 @@ server_finish :: () {
     wlr_xcursor_manager_destroy(xcursor);
     wlr_cursor_destroy(cursor);
     cursor = null;
+    deinit(*output_backups);
     unlisten(*backend_destroy);
     if backend  wlr_backend_destroy(backend);
     // After the outputs, which own nodes, and before the renderer their textures came from.

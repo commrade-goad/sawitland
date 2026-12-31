@@ -1,4 +1,4 @@
-// X11 windows, through Xwayland. It is only started once something connects to DISPLAY.
+// X11 windows, through Xwayland.
 
 // XCB_ICCCM_WM_HINT_X_URGENCY is a C macro.
 WM_HINT_URGENCY :: 1 << 8;
@@ -179,15 +179,28 @@ on_x11_fullscreen :: (view: *View, _: *void) {
 
 xcb_connection_t  :: struct {}
 xcb_void_cookie_t :: struct { sequence: u32; }
+xcb_generic_error_t :: struct {
+    response_type: u8;
+    error_code:    u8;
+    sequence:      u16;
+    resource_id:   u32;
+    minor_code:    u16;
+    major_code:    u8;
+    pad0:          u8;
+    pad:           [5] u32;
+    full_sequence: u32;
+}
 
 XCB_HOST_MODE_INSERT           :: 0;
 XCB_FAMILY_SERVER_INTERPRETED  :: 5;
 
 xcb_connect              :: (displayname: *u8, screenp: *s32) -> *xcb_connection_t #c_call #foreign libxcb;
 xcb_connection_has_error :: (c: *xcb_connection_t) -> s32 #c_call #foreign libxcb;
-xcb_change_hosts         :: (c: *xcb_connection_t, mode: u8, family: u8, address_len: u16, address: *u8) -> xcb_void_cookie_t #c_call #foreign libxcb;
-xcb_flush                :: (c: *xcb_connection_t) -> s32 #c_call #foreign libxcb;
+xcb_change_hosts_checked :: (c: *xcb_connection_t, mode: u8, family: u8, address_len: u16, address: *u8) -> xcb_void_cookie_t #c_call #foreign libxcb;
+xcb_request_check        :: (c: *xcb_connection_t, cookie: xcb_void_cookie_t) -> *xcb_generic_error_t #c_call #foreign libxcb;
 xcb_disconnect           :: (c: *xcb_connection_t) #c_call #foreign libxcb;
+xwayland_libc            :: #system_library "libc";
+xwayland_free            :: (memory: *void) -> void #c_call #foreign xwayland_libc "free";
 
 xwayland_allow_local_root :: () {
     Posix.setenv("DISPLAY", xwayland.display_name, 1);
@@ -200,9 +213,15 @@ xwayland_allow_local_root :: () {
     defer xcb_disconnect(conn);
 
     addr := "localuser\0root";
-    xcb_change_hosts(conn, XCB_HOST_MODE_INSERT, XCB_FAMILY_SERVER_INTERPRETED,
-                     xx addr.count, addr.data);
-    xcb_flush(conn);
+    cookie := xcb_change_hosts_checked(conn, XCB_HOST_MODE_INSERT, XCB_FAMILY_SERVER_INTERPRETED,
+                                       xx addr.count, addr.data);
+    err := xcb_request_check(conn, cookie);
+    if err {
+        log_error("xwayland: xcb_change_hosts failed with error code %", err.error_code);
+        xwayland_free(err);
+    } else {
+        log("xwayland: allowed SI:localuser:root on %", to_string(xwayland.display_name));
+    }
 }
 
 libxcb :: #library,system "libxcb";

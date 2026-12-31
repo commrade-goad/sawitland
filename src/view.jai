@@ -284,6 +284,9 @@ on_view_destroy :: (view: *View, _: *void) {
              *view.request_activate, *view.request_configure);
     unlisten(*view.request_minimize, *view.request_close, *view.override_redirect);
     if view.x11  view.x11.data = null;
+
+    for * output_backups  for *it.views  if it.view == view  it.view = null;
+
     destroy_nodes(view);
     free(view);
 }

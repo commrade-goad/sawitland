@@ -24,6 +24,23 @@ Output_Settings :: struct {
     icc:           string;  // Path of a color profile, see picture.jai.
 }
 
+View_Backup :: struct {
+    view:          *View;  // Null once destroyed.
+    tags:          u32;
+    floating_rect: Rect;
+}
+
+Output_Backup :: struct {
+    name:            string;  // Owns the table key, wlr frees its own with the output.
+    tags:            u32    = 1;
+    layout:          Layout;
+    previous_tags:   u32    = 1;
+    previous_layout: Layout = .FLOATING;
+    mfact:           float;
+    nmaster:         int;
+    views:           [..] View_Backup;
+}
+
 Output :: struct {
     wlr:          *wlr_output;
     scene_output: *wlr_scene_output;
@@ -214,6 +231,7 @@ place_output :: (output: *Output, manual: bool, x: s32, y: s32) {
 
     // Views that lost their output while there was none.
     for server.views  if !it.output  view_set_output(it, output);
+    restore_output_backup(output);
     arrange(output);
 }
 
@@ -224,7 +242,7 @@ disable_output :: (output: *Output) {
     wlr_scene_node_set_enabled(*output.background.node, false);
     wlr_scene_node_set_enabled(*output.fullscreen_background.node, false);
     wlr_output_layout_remove(server.output_layout, output.wlr);
-    move_off(output);
+    move_off(output, true);
 }
 
 // Turns outputs on and off for wlopm and swayidle. They keep their place and their windows.
@@ -322,12 +340,12 @@ on_output_destroy :: (output: *Output, _: *void) {
     }
     output.power_off_pending = false;
     unlisten(*output.frame, *output.request_state, *output.destroy);
-    workspace_output_destroy(output);
+    workspace_output_destroy(output); // from the ext-workspace-v1
     array_ordered_remove_by_value(*server.outputs, output);
 
     stop_mirroring(output, false);
     for server.outputs  if it.mirror.source == output  stop_mirroring(it, true);
-    move_off(output);
+    move_off(output, backup = output.area.width > 0);
 
     wlr_scene_node_destroy(*output.background.node);
     wlr_scene_node_destroy(*output.fullscreen_background.node);
@@ -440,6 +458,9 @@ arrange :: (output: *Output) {
     print_status();
 }
 
+
+output_backups: Table(string, Output_Backup);
+
 #scope_file
 
 // Delay the blocking DRM off-commit so quick key taps deliver their release first.
@@ -520,8 +541,9 @@ Output_Off :: struct { name: string; powered_off: bool; }
 outputs_off: [..] Output_Off;
 
 // Hands an output's surfaces and views over to another one.
-move_off :: (output: *Output) {
-    // Prefer one that is in the layout.
+move_off :: (output: *Output, backup := false) {
+    if backup  save_output_backup(output);
+
     fallback: *Output;
     for server.outputs  if it != output && !it.mirror.source && it.area.width { fallback = it; break; }
     if !fallback {
@@ -539,3 +561,61 @@ move_off :: (output: *Output) {
     if fallback  arrange(fallback);
     focus_top();
 }
+
+save_output_backup :: (output: *Output) {
+    name := to_string(output.wlr.name);
+    found, old := table_find(*output_backups, name);
+    backup := Output_Backup.{
+        name            = ifx found then old.name else copy_string(name),
+        tags            = output.tags,
+        layout          = output.layout,
+        previous_tags   = output.previous_tags,
+        previous_layout = output.previous_layout,
+        mfact           = output.mfact,
+        nmaster         = output.nmaster,
+    };
+    if found  array_reset(*old.views);
+
+    for view: server.views {
+        // One that only visits, because its own output went away first, stays in that backup.
+        if view.output != output || view_in_backup(view)  continue;
+        array_add(*backup.views, .{view, view.tags, view.floating_rect});
+    }
+    table_set(*output_backups, backup.name, backup);
+    log("saved % view(s) of %\n", backup.views.count, name);
+}
+
+// Call only once the output is in the layout.
+restore_output_backup :: (output: *Output) {
+    found, backup := table_find(*output_backups, to_string(output.wlr.name));
+    if !found  return;
+    table_remove(*output_backups, backup.name);
+
+    output.tags            = backup.tags;
+    output.layout          = backup.layout;
+    output.previous_tags   = backup.previous_tags;
+    output.previous_layout = backup.previous_layout;
+    output.mfact           = backup.mfact;
+    output.nmaster         = backup.nmaster;
+
+    for backup.views {
+        if !it.view  continue;
+        view_set_output(it.view, output);
+        it.view.tags          = it.tags;
+        it.view.floating_rect = it.floating_rect;
+    }
+    log("restored % view(s) of %\n", backup.views.count, to_string(output.wlr.name));
+    array_reset(*backup.views);
+    free(backup.name);
+
+    // The views may have come from another output.
+    for server.outputs  arrange(it);
+    focus_top();
+}
+
+view_in_backup :: (view: *View) -> bool {
+    for output_backups  for saved: it.views  if saved.view == view  return true;
+    return false;
+}
+
+#import "Hash_Table";
