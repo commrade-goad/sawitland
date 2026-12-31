@@ -1,7 +1,7 @@
 Popup :: struct {
     wlr:  *wlr_xdg_popup;
     tree: *wlr_scene_tree;
-    commit, reposition, destroy: Listener;
+    commit, map, unmap, reposition, destroy: Listener;
 }
 
 // Covers popups of windows, of layer surfaces and of other popups. A layer surface's popup has
@@ -31,7 +31,9 @@ on_popup_commit :: (popup: *Popup, _: *void) {
 
     popup.tree = tree;
     unlisten(*popup.commit);
-    listen(*popup.reposition, *wlr.events.reposition, popup, on_popup_reposition);
+    listen(*popup.map,        *wlr.base.surface.events.map,   popup, on_popup_map);
+    listen(*popup.unmap,      *wlr.base.surface.events.unmap, popup, on_popup_unmap);
+    listen(*popup.reposition, *wlr.events.reposition,         popup, on_popup_reposition);
 }
 
 // Menus that follow what they belong to ask to be placed again. wlroots sends the configure.
@@ -39,9 +41,18 @@ on_popup_reposition :: (popup: *Popup, _: *void) {
     unconstrain_popup(popup.wlr, popup.tree);
 }
 
+on_popup_map :: (popup: *Popup, _: *void) {
+    wl_event_loop_add_idle(server.event_loop, on_refocus_idle, null);
+}
+
+on_popup_unmap :: (popup: *Popup, _: *void) {
+    wl_event_loop_add_idle(server.event_loop, on_refocus_idle, null);
+}
+
 on_popup_destroy :: (popup: *Popup, _: *void) {
-    unlisten(*popup.commit, *popup.reposition, *popup.destroy);
+    unlisten(*popup.commit, *popup.map, *popup.unmap, *popup.reposition, *popup.destroy);
     free(popup);
+    wl_event_loop_add_idle(server.event_loop, on_refocus_idle, null);
 }
 
 #scope_file
