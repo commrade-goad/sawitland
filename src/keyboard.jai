@@ -322,7 +322,9 @@ run_symbol :: (keyboard: *Keyboard, sym: xkb_keysym_t, mods: u32) -> handled: bo
 
 is_repeatable_action :: (action: (argument: Argument)) -> bool {
     return action == focus_next || action == move_in_stack ||
-           action == change_mfact || action == change_nmaster;
+           action == change_mfact || action == change_nmaster ||
+           action == resize_width || action == resize_height ||
+           action == move_x || action == move_y;
 }
 
 // Held modifiers, without the locks.

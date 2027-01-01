@@ -76,6 +76,55 @@ change_mfact :: (argument: Argument) {
     arrange(output);
 }
 
+// argument.f is a fraction of the monitor, or of the master area for a tiled window.
+resize_width :: (argument: Argument) {
+    view := focused_view();
+    if view && is_floating(view)  resize_floating(view, argument.f, 0);
+    else  change_mfact(argument);
+}
+
+// Only floating windows: the tiled layout decides its own heights.
+resize_height :: (argument: Argument) {
+    view := focused_view();
+    if view && is_floating(view)  resize_floating(view, 0, argument.f);
+}
+
+resize_floating :: (view: *View, dx: float, dy: float) {
+    if view.fullscreen || !view.output  return;
+    MINIMUM :: 40;
+    area := view.output.usable;
+    rect := view.rect;
+    rect.width  = max(rect.width  + cast(type_of(rect.width))  (area.width  * dx), MINIMUM);
+    rect.height = max(rect.height + cast(type_of(rect.height)) (area.height * dy), MINIMUM);
+    view.floating_rect = rect;
+    view_set_rect(view, rect);
+    view.floating_rect = view.rect;
+}
+
+// argument.f is a fraction of the monitor. Only floating windows, as the layout places the rest.
+move_x :: (argument: Argument) {
+    move_floating(argument.f, 0);
+}
+
+move_y :: (argument: Argument) {
+    move_floating(0, argument.f);
+}
+
+move_floating :: (dx: float, dy: float) {
+    view := focused_view();
+    if !view || !is_floating(view) || view.fullscreen || !view.output  return;
+    area := view.output.usable;
+    rect := view.rect;
+    // Stops at the monitor's edges. A window already past one is not pulled back.
+    x := rect.x + cast(s32) (area.width  * dx);
+    y := rect.y + cast(s32) (area.height * dy);
+    rect.x = clamp(x, min(rect.x, area.x), max(rect.x, area.x + area.width  - rect.width));
+    rect.y = clamp(y, min(rect.y, area.y), max(rect.y, area.y + area.height - rect.height));
+    view.floating_rect = rect;
+    view_set_rect(view, rect);
+    view.floating_rect = view.rect;
+}
+
 change_nmaster :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;

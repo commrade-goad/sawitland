@@ -1,14 +1,16 @@
 ; -*- mode: scheme -*-
 
 ; sawitland config. Copy to ~/.config/sawitland/config.jlisp; saving applies it.
-; Every setting and binding is here, at its default.
+; Settings are at their defaults and the bindings are the built in ones, except that Mod is
+; "super" instead of "alt" and the launcher is wmenu-run instead of tmenu_runner.
+; What is commented out is an example to turn on.
 ;
 ; JL in short: (= name value) assigns, t is true, nil is false, (is a b) compares,
 ; :name is a keyword, [...] is a quoted list, {...} evaluates elements,
 ; and ::...:: is a raw string with no escapes.
 ; A color is 0xRRGGBBAA, or "RRGGBB" / "#RRGGBBAA" as a string.
 
-;; Unbind all the key (default key, etc on reload)
+;; Drops the built in key, mouse and number key bindings, so that what is below is all there is.
 (unbind-all)
 
 ;; Programs
@@ -18,7 +20,8 @@
 
 ;; Autostart. exec-once runs once; exec runs again on every reload.
 
-;; Make sure this is called on the startup so your portal work correctly
+;; Lets xdg-desktop-portal (screen sharing, file pickers) find this session.
+;; Without systemd, drop --systemd and the two systemctl lines.
 (exec-once ::
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP;
 systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP;
@@ -47,7 +50,7 @@ systemctl --user restart xdg-desktop-portal
 
 ;; Behaviour
 (set :wm
-  :mod           "super"          ; "alt" "super" "ctrl" "shift"
+  :mod           "alt"          ; "alt" "super" "ctrl" "shift"
   :master-factor 0.55             ; 0.1 to 0.9
   :master-count  1
   :tag-count     9                ; how many view-step goes through, up to 31
@@ -55,6 +58,8 @@ systemctl --user restart xdg-desktop-portal
   :snap          32               ; how close a dragged window sticks to an edge
   :sloppy-focus  t                ; focus follows the pointer
   :allow-tearing t)               ; only for a fullscreen window that asks
+
+;; Read a setting back with (get :wm :gap), also from mandor-jaluk.
 
 ;; Input. Select with :type "keyboard" "touchpad" "mouse" "tablet" "touch", or with :name
 ;; for one device's name or identifier from (inputs). A device ignores what it cannot do.
@@ -85,7 +90,8 @@ systemctl --user restart xdg-desktop-portal
   :accel-speed          0         ; -1 to 1
   :scroll-factor        1)        ; 0.1 to 10, scroll speed
 
-;; Mice and trackpoints take the same names.
+;; Mice and trackpoints take the same names. Without a selector it goes for every device:
+;; (set :input :accel-profile "flat")
 (set :input :type "mouse"
   :natural-scroll   nil
   :left-handed      nil
@@ -96,6 +102,7 @@ systemctl --user restart xdg-desktop-portal
 
 ;; Where a pointer, touchscreen or tablet lands:
 ; (set :input :type "touch" :map-to-output "eDP-1")
+; (set :input :type "mouse" :map-to-output "HDMI-A-1")
 ; (set :input :type "tablet"
 ;   :map-to-output      "eDP-1"
 ;   :map-from-region    [0 0 160 90 :mm]   ; or fractions: [0 0 1 0.8] (or {0 0 w h :mm} with vars)
@@ -125,8 +132,20 @@ systemctl --user restart xdg-desktop-portal
 ; (bind "Mod+Shift+o" :dpms "toggle")   ; or "off" / "on", with an output name after it for one monitor
 
 ;; Layout
-(bind "Mod+h"     :master-factor -0.05)
-(bind "Mod+l"     :master-factor 0.05)
+;; :master-factor changes the size of the master area, :resize-width and :resize-height a
+;; floating window, both by a fraction of the monitor.
+;; On a tiled window the width keys move the master area, and the height keys do nothing.
+(bind "Mod+h"       :resize-width -0.05)
+(bind "Mod+l"       :resize-width 0.05)
+(bind "Mod+Shift+h" :resize-height -0.05)
+(bind "Mod+Shift+l" :resize-height 0.05)
+; (bind "Mod+Ctrl+h" :master-factor -0.05)   ; the master area only, even on a floating window
+; (bind "Mod+Ctrl+l" :master-factor 0.05)
+;; Moves a floating window the same way, stopping at the monitor's edges.
+(bind "Mod+Left"  :move-x -0.05)
+(bind "Mod+Right" :move-x 0.05)
+(bind "Mod+Up"    :move-y -0.05)
+(bind "Mod+Down"  :move-y 0.05)
 (bind "Mod+i"     :master-count 1)
 (bind "Mod+d"     :master-count -1)
 (bind "Mod+t"     :layout "tile")
@@ -144,6 +163,10 @@ systemctl --user restart xdg-desktop-portal
 (bind "Mod+Tab"     :view)              ; the previous ones
 (bind "Mod+0"       :view "all")
 (bind "Mod+Shift+0" :tag "all")
+; (bind "Mod+bracketright" :view-step 1)       ; the next tag, up to :tag-count
+; (bind "Mod+bracketleft"  :view-step -1)
+; (bind "Mod+Ctrl+Right"   :view-occupied 1)   ; the next one with windows
+; (bind "Mod+Ctrl+Left"    :view-occupied -1)
 
 (= n 1)
 (while (<= n 9)
@@ -157,15 +180,19 @@ systemctl --user restart xdg-desktop-portal
 (mouse "Mod+Left"   :move)
 (mouse "Mod+Middle" :toggle-floating)
 (mouse "Mod+Right"  :resize)
+;; Any action works on a button, :move and :resize work only here.
+; (mouse "Mod+Side" :view-step -1)
 
 ;; Media keys, any xkb key name works. bind-locked also works on the lock screen (spawn and dpms only).
+;; (unbind "Mod+e") removes one binding.
 ; (bind-locked "XF86AudioRaiseVolume"  :spawn ::wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+::)
 ; (bind-locked "XF86AudioLowerVolume"  :spawn ::wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-::)
 ; (bind-locked "XF86AudioMute"         :spawn ::wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle::)
 ; (bind-locked "XF86MonBrightnessUp"   :spawn ::brightnessctl set 5%+::)
 ; (bind-locked "XF86MonBrightnessDown" :spawn ::brightnessctl set 5%-::)
 
-;; Tags 10 to 31 have no built in keys:
+;; Tags above 9 have no built in keys. :tag-count has to reach them before they are bound:
+; (set :wm :tag-count 10)
 ; (bind "Mod+Shift+minus" :tag 10)
 ; (bind "Mod+minus"       :toggle-view 10)
 
@@ -179,7 +206,8 @@ systemctl --user restart xdg-desktop-portal
 ; (scroll "Mod+Up"   :focus-next -1)
 ; (scroll "Mod+Down" :focus-next 1)
 
-;; Touchpad gestures: fingers, then "left" "right" "up" "down", or "in" "out" to pinch.
+;; Touchpad gestures: fingers, then "left" "right" "up" "down" (3 to 5), or "in" "out" to
+;; pinch (2 to 5). Modifiers go in front, as in "Mod+3+Up".
 ;; A finger count bound here is kept by sawitland; the others go to applications.
 ; (gesture "3+Down" :quit)
 
@@ -188,6 +216,7 @@ systemctl --user restart xdg-desktop-portal
 ; :view-occupied is view-step over the tags that have windows, like sway's workspace next.
 ; (gesture "3+Up"    :toggle-fullscreen)
 ; (gesture "4+In"    :close)
+; (gesture "Mod+3+Up" :spawn launcher)
 
 ;; Windows, selected by :app-id and :title, both matching substrings. All that match apply,
 ;; the one without a selector first. Applies to windows opened from then on.
@@ -198,7 +227,8 @@ systemctl --user restart xdg-desktop-portal
 ;;   :border-width in pixels, instead of the :wm one; dialogs get this one too
 (set :window :app-id "Gimp" :floating t)
 ; (set :window :app-id "firefox" :tag 9)
-; (set :window :title "Picture-in-Picture" :floating t)
+; (set :window :title "Picture-in-Picture" :floating t :sticky t)
+; (set :window :app-id "mpv" :output "HDMI-A-1" :tag [2 3] :border-width 0)
 ; (set :window :inhibit-idle "fullscreen")
 
 ;; Outputs, selected by :name, the whole name as (outputs) shows it. What is set without
@@ -216,8 +246,14 @@ systemctl --user restart xdg-desktop-portal
 ;;   :icc "~/display.icc"     needs WLR_RENDERER=vulkan
 ;; Without :position it is placed automatically.
 ; (set :output :name "eDP-1" :scale 1.5 :position [0 0])
+; (set :output :name "eDP-1" :enabled nil)
 ; (set :output :name "HDMI-A-1" :mirror "eDP-1")
 ; (set :output :name "DP-1" :transform 90 :position [1920 0] :layout "monocle")
 
 ;; Split it up if you like, paths are relative to this file.
 ; (require "keys.jlisp")
+
+;; Computer use: only in a build made with `jaic first.jai - computer_use`. It lets anything
+;; that reaches the IPC socket control the session, so read the README first.
+; (set :wm :i-know-what-i-am-doing-and-i-want-to-activate-computer-use-on-ipc t)
+; (bind "Mod+Shift+BackSpace" :computer-use-kill)

@@ -6,16 +6,30 @@ A tiling Wayland compositor written in Jai using wlroots, configured in JL (a sm
 
 ## Contents
 
+- [Features](#features)
 - [Build & Install](#build--install)
 - [Configuration](#configuration)
+- [Default Bindings](#default-bindings)
 - [IPC & Queries](#ipc--queries)
 - [Settings Reference](#settings-reference)
   - [`:wm`](#wm)
   - [`:output`](#output)
   - [`:input`](#input)
   - [`:window`](#window)
+- [Computer Use](#computer-use)
 - [FAQ](#faq)
 - [Acknowledgements](#acknowledgements)
+
+## Features
+
+* Tile, monocle and floating layouts, per monitor, with tags and sticky windows
+* XWayland, layer-shell bars and launchers, session lock, idle inhibit and idle notify
+* Keyboard, pointer, scroll and touchpad gesture bindings; input methods and virtual keyboard/pointer
+* Per-device input settings, including touchscreen and tablet mapping and calibration
+* Monitors: scale, transform, custom modes, mirroring, VRR, HDR, ICC, tearing, power control, and `wlr-output-management` tools such as `wlr-randr` or `kanshi`
+* Screen and window capture (`wlr-screencopy`, `ext-image-copy-capture`, dmabuf export)
+* `ext-workspace` and foreign toplevel protocols for bars and taskbars
+* A live IPC that speaks the same Lisp as the config
 
 ## Build & Install
 
@@ -33,8 +47,18 @@ jaic first.jai - release    # optimized build
 jaic first.jai - bindings   # regenerate wlroots bindings
 jaic first.jai - vendor     # clone and build wlroots into third_party/ first
 jaic first.jai - install    # install into ~/.local (or add prefix=DIR)
-./build/sawitland -s foot
-# for all the refs please look at the header of the first.jai file
+jaic first.jai - noctl      # only the compositor, not mandor-jaluk
+jaic first.jai - computer_use   # include the computer use commands (see Computer Use)
+```
+
+Flags can be combined, as in `jaic first.jai - vendor release install`.
+
+### Running
+
+```sh
+./build/sawitland               # from a TTY, or nested inside another session
+./build/sawitland -s foot       # also run a command once it is up
+./build/sawitland -c my.jlisp   # use another config file
 ```
 
 ### Installing
@@ -54,7 +78,9 @@ sudo cp -R --remove-destination build/stage/. /usr/local/
 
 Config lives at `~/.config/sawitland/config.jlisp` (or `$XDG_CONFIG_HOME/sawitland/config.jlisp`, or `-c file`) and is written in JL. Start from the repo's `config.jlisp`.
 
-Saving the config file—or any file it `require`s—reloads it live. If there is an error, the previous settings remain active and the error is logged.
+Saving the config file, or any file it `require`s, reloads it live. `(reload)` over IPC does the same. If there is an error, the previous settings remain active and the error is logged.
+
+Without a config file the built-in defaults apply. The repo's `config.jlisp` differs from them in places, such as `Mod` being `super` instead of `alt` and `wmenu-run` instead of `tmenu_runner` as the launcher.
 
 ### Core Forms
 
@@ -62,7 +88,9 @@ Saving the config file—or any file it `require`s—reloads it live. If there i
 * `(get KIND selector :key)` — read settings
 * `(bind "Mod+x" :action arg)` — keyboard bindings
 * `(bind-locked ...)` — bindings that work on the lock screen (spawns and `dpms`)
-* `(mouse "Mod+Left" :move)` / `(scroll "Mod+Up" ...)` — pointer bindings
+* `(mouse "Mod+Left" :move)` — mouse button bindings: `Left` `Right` `Middle` `Side` `Extra`
+* `(scroll "Mod+Up" :action arg)` — scroll bindings: `Up` `Down` `Left` `Right`
+* `(gesture "3+Left" :action arg)` — touchpad swipes (3 to 5 fingers) and `in`/`out` pinches (2 to 5), optionally with modifiers
 * `(unbind "Mod+x")` / `(unbind-all)` — remove bindings
 * `(require "other.jlisp")` — load another file relative to the current one
 * `(exec "cmd")` — run a shell command at startup and on every reload
@@ -77,9 +105,14 @@ Both `exec` and `exec-once` run only after the entire file loads cleanly. Spawne
 | Session | `spawn`, `quit`, `dpms` |
 | Window | `close`, `focus-next`, `move-in-stack`, `zoom`, `toggle-floating`, `toggle-fullscreen`, `toggle-sticky`, `toggle-shortcuts-inhibit` |
 | Layout | `master-factor`, `master-count`, `layout` |
+| Floating | `move-x`, `move-y`, `resize-width`, `resize-height` |
 | Tags | `view`, `view-step`, `view-occupied`, `tag`, `toggle-view`, `toggle-tag` |
 | Outputs | `focus-output`, `move-to-output` |
 | Mouse | `move`, `resize` |
+
+`resize-width` and `resize-height` take a fraction of the monitor, such as `0.05` or `-0.05`, and resize the focused floating window from its right and bottom edges. On a tiled window `resize-width` changes the master factor instead and `resize-height` does nothing.
+
+`move-x` and `move-y` take the same kind of fraction and move the focused floating window, stopping at the monitor's edges. Use `move-to-output` to send it to another monitor.
 
 ### DPMS
 
@@ -97,6 +130,32 @@ xidle -w \
 
 ```
 
+## Default Bindings
+
+These apply without a config file. `Mod` is `alt` unless `:mod` says otherwise.
+
+| Keys | Does |
+| --- | --- |
+| `Mod+Return` `Mod+p` `Mod+e` | terminal (`alacritty`), launcher (`tmenu_runner`), editor (`emacs`) |
+| `Mod+j` `Mod+k` | focus next / previous window |
+| `Mod+Shift+j` `Mod+Shift+k` | move the window down / up the stack |
+| `Mod+Shift+Return` | swap with the master window |
+| `Mod+h` `Mod+l` | narrower / wider floating window, or master area when tiled |
+| `Mod+Shift+h` `Mod+Shift+l` | shorter / taller floating window |
+| `Mod+Left` `Mod+Right` `Mod+Up` `Mod+Down` | move a floating window |
+| `Mod+i` `Mod+d` | more / fewer master windows |
+| `Mod+t` `Mod+m` `Mod+f` | tile / monocle / floating layout |
+| `Mod+space` | previous layout |
+| `Mod+Shift+space` `Mod+Shift+f` | toggle floating / fullscreen |
+| `Mod+Shift+c` | close the window |
+| `Mod+1` to `Mod+9` | view a tag; with `Shift` move the window there, with `Ctrl` add the tag to the view, with `Ctrl+Shift` toggle it on the window |
+| `Mod+0` `Mod+Shift+0` | view all tags / put the window on all tags |
+| `Mod+Tab` | previous tags |
+| `Mod+comma` `Mod+period` | focus the monitor left / right; with `Shift` move the window there |
+| `Mod+Shift+Escape` | take bindings back from a client that inhibits them, and again to hand them over |
+| `Mod+Shift+q` `Ctrl+Alt+BackSpace` | quit |
+| `Mod+Left` `Mod+Middle` `Mod+Right` (mouse) | move / toggle floating / resize |
+
 ## IPC & Queries
 
 `sawitland` listens on `$SAWITLAND_SOCKET` and evaluates incoming JL. `mandor-jaluk` sends code and prints the result of the last expression:
@@ -108,10 +167,10 @@ mandor-jaluk < script.jlisp
 
 ```
 
-Exit codes: `1` on evaluation error, `2` if no running `sawitland` was found. Any other client can talk to the socket directly: write the code, half-close the write side, and read the reply.
+Exit codes: `1` on evaluation error, `2` if the code could not be sent. The socket is `$SAWITLAND_SOCKET`, or else the one for `$WAYLAND_DISPLAY`; `-s path` picks another. Any other client can talk to the socket directly: write the code, half-close the write side, and read the reply.
 
 * Actions work as in `bind`: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, etc. (Refused while locked, except `dpms`.)
-* `set`, `get`, `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, and `gesture` all work live until the next reload (saving a file or `(reload)`).
+* `set`, `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, and `gesture` all work live until the next reload (saving a file or `(reload)`). `(version)` returns the running version.
 * A single interpreter serves all clients, so definitions persist until `sawitland` exits. Runaway requests, strings over 1 MB, or total string memory over 16 MB fail.
 
 ### Query Forms
@@ -123,6 +182,7 @@ Queries return `(key value ...)` or a list of them. `(field list :key)` extracts
 | `(session)` | lock state, displays, socket, focus, cursor, keyboard layouts |
 | `(outputs)` | identity, geometry, modes, scale, color, mirroring, tags, layout |
 | `(tags)` | per monitor and tag: id, output, active, focused, occupied, urgent, windows |
+| `(get KIND ...)` | settings (see [Settings Reference](#settings-reference)) |
 | `(views)` | identity, X11/xdg, process, tags, state, geometry |
 | `(focused)` | the currently focused view (same shape as `(views)`) |
 | `(layers)` | bars, wallpapers, launchers |
@@ -141,11 +201,27 @@ mandor-jaluk '(views :visible)'
 
 ```
 
-Use `-j` (`--json`) for JSON output and `--subscribe` to stream updates only when values change (ideal for bars):
+Use `-j` (`--json`) for JSON output.
+
+### Subscribing
+
+`--subscribe` (`-u`) waits for events, which suits bars. Give it a comma separated list:
+
+| Event | Sent when |
+| --- | --- |
+| `tags` | tags, their windows, urgency or the focused monitor change |
+| `focus` | the focused window, its title, app id or state changes |
+| `layout` | a layout, master factor or master count changes |
+| `status` | any of the three above |
+| `reload` | the config was reloaded |
+| `reload_failed` | a reload failed, with the error on the same line |
+| `all` | everything |
+
+Without code it prints the event names as they arrive. With code it runs the code at once and after each event, printing only when the result changes:
 
 ```sh
+mandor-jaluk --subscribe status,reload
 mandor-jaluk -j --subscribe tags '(tags :merged :active :occupied)'
-
 ```
 
 Built-in scripting helpers: `map`, `filter`, `find`, `each`, `count`, `has`, `join`, `reverse`, and `field`.
@@ -289,6 +365,17 @@ Colors are `0xRRGGBBAA`; `set` also accepts `"RRGGBB"` and `"#RRGGBBAA"`.
 | `inhibit-idle` | `"none"` `"open"` `"visible"` `"focus"` `"fullscreen"` | app inhibitors still work |
 
 `inhibit-idle` suppresses the idle timer while the window exists (`"open"`), is on screen (`"visible"`), is focused (`"focus"`), or is fullscreen and on screen (`"fullscreen"`).
+
+## Computer Use
+
+Building with `computer_use` adds IPC commands that move the cursor, type, capture the screen and manage windows. Anything that can reach the socket can then control the session, so it is also off until enabled:
+
+```lisp
+(set :wm :i-know-what-i-am-doing-and-i-want-to-activate-computer-use-on-ipc t)
+(bind "Mod+Shift+BackSpace" :computer-use-kill)   ; kill switch
+```
+
+It is lightly tested. See `src/computer_use.jai` for the commands.
 
 ## FAQ
 
