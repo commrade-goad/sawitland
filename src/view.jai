@@ -268,6 +268,8 @@ on_view_unmap :: (view: *View, _: *void) {
 
     // Keep showing the view until the others have redrawn into its space.
     stop_animations(view);
+    // wlroots has already hidden the surface, which would leave only the borders to copy.
+    if !view.snapshot  wlr_scene_node_set_enabled(content_node(view), true);
     ghost := snapshot(*view.tree.node, view.tree.node.parent);
     if ghost {
         ghost.data = ifx can_animate(view) then cast(*void) view.output else null;
@@ -501,7 +503,7 @@ content_clip :: (view: *View, r: Rect, border: s32) -> wlr_box {
 }
 
 // Where the window is drawn, which during an animation is not yet view.rect.
-view_place :: (view: *View, r: Rect) {
+view_place :: (view: *View, r: Rect, clip_surfaces := true) {
     border := view_border(view);
 
     wlr_scene_node_set_position(*view.tree.node, r.x, r.y);
@@ -519,8 +521,10 @@ view_place :: (view: *View, r: Rect) {
         wlr_scene_rect_set_size(it, max(e.width, 0), max(e.height, 0));
     }
 
-    clip := content_clip(view, r, border);
-    wlr_scene_subsurface_tree_set_clip(content_node(view), *clip);
+    if clip_surfaces {
+        clip := content_clip(view, r, border);
+        wlr_scene_subsurface_tree_set_clip(content_node(view), *clip);
+    }
 }
 
 // The window's own surfaces. Popups are beside them in `surface`, and clipping that would cut them too.

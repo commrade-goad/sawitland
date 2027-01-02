@@ -283,7 +283,7 @@ set_output_power :: (output: *Output, on: bool) {
 }
 
 on_output_frame :: (output: *Output, _: *void) {
-    animations_step();
+    animations_step(output);
     if output.mirror.source {
         if output.mirror.needs_frame && output.wlr.enabled  mirror_repaint(output);
         reset_temporary_storage();

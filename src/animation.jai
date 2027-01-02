@@ -88,6 +88,7 @@ Transition :: struct {
 
 // The copy of a closed window.
 Stand_In :: struct {
+    output: *Output;
     tree:  *wlr_scene_tree;
     parts: [..] Part;
     x, y, width, height: s32;
@@ -133,7 +134,7 @@ animate_geometry :: (view: *View, from: Rect, animate: bool) {
 
     step_motion(view, now);
     view_draw(view);
-    schedule_frames();
+    schedule_frame(view.output);
 }
 
 // A window shown for the first time.
@@ -174,11 +175,12 @@ animate_tags :: (view: *View, leaving: bool) {
 // Takes over the copy left behind by a window that has closed.
 animate_close :: (node: *wlr_scene_node, output: *Output) {
     settings := animation_settings(*config, .CLOSE);
-    if !array_find(server.outputs, output) || !settings.enabled || settings.duration <= 0 || server.locked {
+    if !output_runs(output) || !settings.enabled || settings.duration <= 0 || server.locked {
         wlr_scene_node_destroy(node);
         return;
     }
     stand_in := New(Stand_In);
+    stand_in.output = output;
     stand_in.tree = wlr_scene_tree_from_node(node);
     collect_parts(node, *stand_in.parts);
     stand_in.x, stand_in.y = node.x, node.y;
@@ -189,7 +191,7 @@ animate_close :: (node: *wlr_scene_node, output: *Output) {
     wlr_scene_node_raise_to_top(node);
     stand_in.tween.start = monotonic_seconds();
     array_add(*stand_ins, stand_in);
-    schedule_frames();
+    schedule_frame(output);
 }
 
 // Ends whatever is going on for a window, leaving it where it is headed.
@@ -202,21 +204,26 @@ stop_animations :: (view: *View) {
     }
 }
 
-// Moves everything along. Called for every frame of every output.
-animations_step :: () {
+// Moves along what is on this output. Called for every frame of it.
+animations_step :: (output: *Output) {
     if !moving && !transitions && !stand_ins  return;
     now := monotonic_seconds();
 
+    more := false;
     for moving {
         view := it;
+        if !steps(output, view.output)  continue;
         if step_motion(view, now) {
             view.motion.active = false;
             remove it;
+        } else {
+            more = true;
         }
         view_draw(view);
     }
 
     for * transitions {
+        if !steps(output, it.view.output)  continue;
         t, done := progress(it.tween, now);
         it.t = t;
         view := it.view;
@@ -224,21 +231,25 @@ animations_step :: () {
             remove it;
             end_transition(view);
         } else {
+            more = true;
             view_draw(view);
         }
     }
 
     for stand_ins {
+        if !steps(output, it.output)  continue;
         t, done := progress(it.tween, now);
         if done {
             free_stand_in(it);
             remove it;
             continue;
         }
+        more = true;
         pose_stand_in(it, t);
     }
 
-    if moving || transitions || stand_ins  schedule_frames();
+    // Only here: asking an output for a frame makes it redraw even if nothing on it changed.
+    if more  schedule_frame(output);
 }
 
 can_animate :: (view: *View) -> bool {
@@ -261,8 +272,18 @@ monotonic_seconds :: () -> float64 {
     return now.tv_sec + now.tv_nsec / 1_000_000_000.0;
 }
 
-schedule_frames :: () {
-    for server.outputs  if it.wlr.enabled  wlr_output_schedule_frame(it.wlr);
+output_runs :: (output: *Output) -> bool {
+    return array_find(server.outputs, output) && output.wlr.enabled;
+}
+
+// Whether frames of `output` move something along that is on `target`. What is on an output
+// that draws no more is moved along by any other, so that it still ends.
+steps :: (output: *Output, target: *Output) -> bool {
+    return target == output || !output_runs(target);
+}
+
+schedule_frame :: (output: *Output) {
+    if output_runs(output)  wlr_output_schedule_frame(output.wlr);
 }
 
 // The eased progress, which overshooting curves take past 1.
@@ -319,9 +340,11 @@ view_draw :: (view: *View) {
         break;
     }
 
-    view_place(view, shown);
     changed := !rect_equal(shown, to) || alpha != 1 || clip.width > 0;
-    if !changed && !motion.altered  return;
+    dress := changed || motion.altered;
+    // fit_contents lays the surfaces out itself; doing it here too would be once too often.
+    view_place(view, shown, clip_surfaces = !dress);
+    if !dress  return;
     motion.altered = changed;
     dress_borders(view, shown, alpha, clip);
     fit_contents(view, to, shown, alpha, clip);
@@ -446,7 +469,7 @@ start_transition :: (transition: Transition, settings: Animation_Rule) {
     array_add(*transitions, added);
     wlr_scene_node_set_enabled(*view.tree.node, true);
     view_draw(view);
-    schedule_frames();
+    schedule_frame(view.output);
 }
 
 // The transition is already off the list.
