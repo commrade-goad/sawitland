@@ -2,12 +2,15 @@ VERSION :: "0.0.17";
 
 main :: () {
     startup_command, config_file: string;
+    log_file := true;
     args := get_command_line_arguments();
     for 1..args.count-1 {
         if args[it] == "-s" && it+1 < args.count  startup_command = args[it+1];
         if args[it] == "-c" && it+1 < args.count  config_file = args[it+1];
+        if args[it] == "-no-log"                  log_file = false;
     }
 
+    if log_file  log_to_file();  // Before wlroots looks at whether stderr is a terminal.
     wlr_log_init(.INFO, null);
     callback_context = context;
     config_init(config_file);
@@ -30,6 +33,7 @@ Posix :: #import "POSIX";
 #import "File";
 #import "File_Utilities";
 
+#load "log_file.jai";
 #load "config.jai";
 #load "config_lisp.jai";
 #load "config_watch.jai";

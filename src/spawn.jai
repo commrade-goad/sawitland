@@ -9,7 +9,6 @@ spawn :: (command: string) {
     if child == 0 {
         if Posix.fork() == 0 {
             Posix.setsid();
-            Posix.dup2(2, 1);  // Our stdout may be the status pipe.
             exec_shell(c_command);
         }
         Posix._exit(0);
@@ -17,11 +16,11 @@ spawn :: (command: string) {
     if child > 0  Posix.waitpid(child, null, 0);
 }
 
-// Runs the `-s` command with the status lines on its stdin, as dwl does.
+// Runs the `-s` command with a pipe from us on its stdin, which closes when we exit.
 spawn_startup :: (command: string) {
     fds: [2] s32;
     if Posix.pipe(*fds) < 0 {
-        log_error("Could not create the status pipe.");
+        log_error("Could not create the startup pipe.");
         return;
     }
     // The command must not hold the write end, or it never sees us exit.
@@ -36,10 +35,8 @@ spawn_startup :: (command: string) {
         exec_shell(c_command);
     }
 
-    Posix.dup2(fds[1], 1);
+    // The write end stays open, so the command reads EOF when we are gone.
     Posix.close(fds[0]);
-    Posix.close(fds[1]);
-    Posix.fcntl(1, Posix.F_SETFL, Posix.fcntl(1, Posix.F_GETFL) | Posix.O_NONBLOCK);
 }
 
 spawn_finish :: () {

@@ -60,7 +60,10 @@ Flags can be combined, as in `jaic first.jai - vendor release install`.
 ./build/sawitland               # from a TTY, or nested inside another session
 ./build/sawitland -s foot       # also run a command once it is up
 ./build/sawitland -c my.jlisp   # use another config file
+./build/sawitland -no-log       # keep output in the terminal
 ```
+
+Output goes to `~/.local/share/sawitland/sawitland-PID-date.log` (or under `$XDG_DATA_HOME`), including that of programs it starts. Old logs are not deleted.
 
 ### Installing
 
