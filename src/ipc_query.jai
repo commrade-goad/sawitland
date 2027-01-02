@@ -17,6 +17,7 @@ query_define :: (jl: *Jl) {
     jl_define(jl, "mouse-binds",   native_mouse_binds);
     jl_define(jl, "scroll-binds",  native_scroll_binds);
     jl_define(jl, "gestures",      native_gestures);
+    jl_define(jl, "switch-binds",  native_switch_binds);
     jl_define(jl, "rules",         native_rules);
 }
 
@@ -927,6 +928,16 @@ native_gestures :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     for < config.gestures {
         name := tprint("%+%", it.fingers, name_of(GESTURES, xx it.gesture));
         result = jl_cons(jl, describe_bind(jl, it.mods, name, it.action, it.argument), result);
+    }
+    return list_of(jl, result);
+}
+
+native_switch_binds :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    result := jl_nil(jl);
+    for < config.switches {
+        switch_name := ifx it.switch_type == .LID then "lid" else "tablet";
+        state_name := ifx it.trigger == .TOGGLE then "toggle" else ifx it.trigger == .ON then "on" else "off";
+        result = jl_cons(jl, describe_bind(jl, 0, tprint("%:%", switch_name, state_name), it.action, it.argument), result);
     }
     return list_of(jl, result);
 }

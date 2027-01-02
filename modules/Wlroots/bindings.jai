@@ -10679,7 +10679,7 @@ wlr_input_device_type :: enum u32 {
  WLR_INPUT_DEVICE_TABLET :: TABLET;
  TABLET_PAD :: cast(u32) (4); // struct [wlr_tablet_pad]
  WLR_INPUT_DEVICE_TABLET_PAD :: TABLET_PAD;
- SWITCH :: cast(u32) (5); // struct `wlr_switch`
+ SWITCH :: cast(u32) (5); // struct [wlr_switch]
  WLR_INPUT_DEVICE_SWITCH :: SWITCH;
 }
 _IO_FILE :: struct {
@@ -12888,6 +12888,42 @@ wlr_fractional_scale_manager_v1 :: struct {
 }
 wlr_fractional_scale_v1_notify_scale :: (surface: *wlr_surface, scale: float64) -> void #c_call #foreign libwlroots_0_20;
 wlr_fractional_scale_manager_v1_create :: (display: *wl_display, version: u32) -> *wlr_fractional_scale_manager_v1 #c_call #foreign libwlroots_0_20;
+wlr_switch_impl :: struct {} // Native incomplete type; pointers only.
+// A switch input device. Typically a switch input device can indicate whether a laptop lid is
+// opened or closed, or whether tablet mode is enabled.
+//
+// See https://wayland.freedesktop.org/libinput/doc/latest/switches.html
+wlr_switch :: struct {
+ base: wlr_input_device #align 8;
+ impl: *wlr_switch_impl;
+ events: struct {
+  toggle: wl_signal #align 8; // struct [wlr_switch_toggle_event]
+ };
+ data: *void;
+}
+wlr_switch_type :: enum u32 {
+ LID :: cast(u32) (0);
+ WLR_SWITCH_TYPE_LID :: LID;
+ TABLET_MODE :: cast(u32) (1);
+ WLR_SWITCH_TYPE_TABLET_MODE :: TABLET_MODE;
+ KEYPAD_SLIDE :: cast(u32) (2);
+ WLR_SWITCH_TYPE_KEYPAD_SLIDE :: KEYPAD_SLIDE;
+}
+wlr_switch_state :: enum u32 {
+ OFF :: cast(u32) (0);
+ WLR_SWITCH_STATE_OFF :: OFF;
+ ON :: cast(u32) (1);
+ WLR_SWITCH_STATE_ON :: ON;
+}
+wlr_switch_toggle_event :: struct {
+ time_msec: u32 #align 4;
+ switch_type: wlr_switch_type;
+ switch_state: wlr_switch_state;
+}
+// Get a struct [wlr_switch] from a struct [wlr_input_device].
+//
+// Asserts that the input device is a switch.
+wlr_switch_from_input_device :: (input_device: *wlr_input_device) -> *wlr_switch #c_call #foreign libwlroots_0_20;
 wlr_input_method_v2_preedit_string :: struct {
  text: *u8 #align 8;
  cursor_begin: s32;
@@ -18909,6 +18945,17 @@ libwlroots_0_20 :: #library,system "libwlroots-0.20";
 #assert(offset_of(wlr_fractional_scale_manager_v1, "global") == 0);
 #assert(offset_of(wlr_fractional_scale_manager_v1, "events") == 8);
 #assert(offset_of(wlr_fractional_scale_manager_v1, "WLR_PRIVATE") == 24);
+#assert(size_of(wlr_switch) == 72);
+#assert(align_of(wlr_switch) == 8);
+#assert(offset_of(wlr_switch, "base") == 0);
+#assert(offset_of(wlr_switch, "impl") == 40);
+#assert(offset_of(wlr_switch, "events") == 48);
+#assert(offset_of(wlr_switch, "data") == 64);
+#assert(size_of(wlr_switch_toggle_event) == 12);
+#assert(align_of(wlr_switch_toggle_event) == 4);
+#assert(offset_of(wlr_switch_toggle_event, "time_msec") == 0);
+#assert(offset_of(wlr_switch_toggle_event, "switch_type") == 4);
+#assert(offset_of(wlr_switch_toggle_event, "switch_state") == 8);
 #assert(size_of(wlr_input_method_v2_preedit_string) == 16);
 #assert(align_of(wlr_input_method_v2_preedit_string) == 8);
 #assert(offset_of(wlr_input_method_v2_preedit_string, "text") == 0);

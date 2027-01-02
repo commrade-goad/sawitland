@@ -24,7 +24,7 @@ A tiling Wayland compositor written in Jai using wlroots, configured in JL (a sm
 
 * Tile, monocle and floating layouts, per monitor, with tags and sticky windows
 * XWayland, layer-shell bars and launchers, session lock, idle inhibit and idle notify
-* Keyboard, pointer, scroll and touchpad gesture bindings; input methods and virtual keyboard/pointer
+* Keyboard, pointer, scroll, touchpad gesture and lid/tablet-mode switch bindings; input methods and virtual keyboard/pointer
 * Per-device input settings, including touchscreen and tablet mapping and calibration
 * Monitors: scale, transform, custom modes, mirroring, VRR, HDR, ICC, tearing, power control, and `wlr-output-management` tools such as `wlr-randr` or `kanshi`
 * Screen and window capture (`wlr-screencopy`, `ext-image-copy-capture`, dmabuf export)
@@ -92,6 +92,8 @@ Without a config file the built-in defaults apply. The repo's `config.jlisp` dif
 * `(mouse "Mod+Left" :move)` — mouse button bindings: `Left` `Right` `Middle` `Side` `Extra`
 * `(scroll "Mod+Up" :action arg)` — scroll bindings: `Up` `Down` `Left` `Right`
 * `(gesture "3+Left" :action arg)` — touchpad swipes (3 to 5 fingers) and `in`/`out` pinches (2 to 5), optionally with modifiers
+* `(bindswitch "lid:on" :action arg)` — lid or tablet-mode switch bindings (`on`, `off`, or `toggle`). While locked only `dpms` runs
+* `(unbindswitch "lid:on")` — remove one switch binding; `(unbind-all)` removes these too
 * `(unbind "Mod+x")` / `(unbind-all)` — remove bindings
 * `(require "other.jlisp")` — load another file relative to the current one
 * `(exec "cmd")` — run a shell command at startup and on every reload
@@ -171,7 +173,7 @@ mandor-jaluk < script.jlisp
 Exit codes: `1` on evaluation error, `2` if the code could not be sent. The socket is `$SAWITLAND_SOCKET`, or else the one for `$WAYLAND_DISPLAY`; `-s path` picks another. Any other client can talk to the socket directly: write the code, half-close the write side, and read the reply.
 
 * Actions work as in `bind`: `(spawn "foot")`, `(tag 2)`, `(layout "monocle")`, etc. (Refused while locked, except `dpms`.)
-* `set`, `bind`, `bind-locked`, `unbind`, `unbind-all`, `mouse`, `scroll`, and `gesture` all work live until the next reload (saving a file or `(reload)`). `(version)` returns the running version.
+* `set`, `bind`, `bind-locked`, `unbind`, `bindswitch`, `unbindswitch`, `unbind-all`, `mouse`, `scroll`, and `gesture` all work live until the next reload (saving a file or `(reload)`). `(version)` returns the running version.
 * A single interpreter serves all clients, so definitions persist until `sawitland` exits. Runaway requests, strings over 1 MB, or total string memory over 16 MB fail.
 
 ### Query Forms
@@ -187,8 +189,8 @@ Queries return `(key value ...)` or a list of them. `(field list :key)` extracts
 | `(views)` | identity, X11/xdg, process, tags, state, geometry |
 | `(focused)` | the currently focused view (same shape as `(views)`) |
 | `(layers)` | bars, wallpapers, launchers |
-| `(inputs)` | keyboards, pointers, touchscreens, and tablets with their settings |
-| `(binds)` `(mouse-binds)` `(scroll-binds)` `(gestures)` | active bindings |
+| `(inputs)` | keyboards, pointers, touchscreens, tablets, and switches |
+| `(binds)` `(mouse-binds)` `(scroll-binds)` `(gestures)` `(switch-binds)` | active bindings |
 | `(rules)` | only what was explicitly set, shaped like the `set` calls |
 
 `(outputs)`, `(views)`, and `(tags)` accept filters. A string matches a monitor name, `"focused"` targets the focused monitor, and `""` targets all monitors:
@@ -358,6 +360,8 @@ Colors are `0xRRGGBBAA`; `set` also accepts `"RRGGBB"` and `"#RRGGBBAA"`.
 ### `:window`
 
 `:app-id` and `:title` match substrings. All matching rules apply: selector-less rules first, then in the order they were first set.
+
+Rules are checked again when a window changes its title or app id. Only something new is applied, so what you changed by hand stays.
 
 | Key | Takes | Notes |
 | --- | --- | --- |

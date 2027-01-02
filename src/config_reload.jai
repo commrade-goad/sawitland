@@ -150,7 +150,9 @@ apply_config :: (old: *Config) {
                 // The setting was removed, or does not work: back to the monitor's own.
                 if preferred  wlr_output_state_set_mode(*state, preferred);
             }
-            wlr_output_commit_state(output.wlr, *state);
+            if !wlr_output_commit_state(output.wlr, *state) {
+                log_error("Could not apply settings to output %.", to_string(output.wlr.name));
+            }
             wlr_output_state_finish(*state);
         }
         if (was.x != now.x || was.y != now.y) && wlr_output_layout_get(server.output_layout, output.wlr) {

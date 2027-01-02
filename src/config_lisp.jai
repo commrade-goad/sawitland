@@ -154,17 +154,19 @@ config_load :: (path: string, target: *Config, watch: *Config_Watch) -> success:
     jl.max_strings = CONFIG_MAX_STRINGS;
     jl_init(*jl);
     defer jl_deinit(*jl);
-    jl_define(*jl, "set",        native_set,        *loader);
-    jl_define(*jl, "bind",       native_bind,       *loader);
-    jl_define(*jl, "bind-locked", native_bind_locked, *loader);
-    jl_define(*jl, "unbind",     native_unbind,     *loader);
-    jl_define(*jl, "unbind-all", native_unbind_all, *loader);
-    jl_define(*jl, "mouse",      native_mouse,      *loader);
-    jl_define(*jl, "scroll",     native_scroll,     *loader);
-    jl_define(*jl, "require",    native_require,    *loader);
-    jl_define(*jl, "exec",       native_exec,       *loader);
-    jl_define(*jl, "exec-once",  native_exec_once,  *loader);
-    jl_define(*jl, "gesture",    native_gesture,    *loader);
+    jl_define(*jl, "set",         native_set,          *loader);
+    jl_define(*jl, "bind",        native_bind,         *loader);
+    jl_define(*jl, "bind-locked", native_bind_locked,  *loader);
+    jl_define(*jl, "unbind",      native_unbind,       *loader);
+    jl_define(*jl, "bindswitch",  native_bindswitch,   *loader);
+    jl_define(*jl, "unbindswitch",native_unbindswitch, *loader);
+    jl_define(*jl, "unbind-all",  native_unbind_all,   *loader);
+    jl_define(*jl, "mouse",       native_mouse,        *loader);
+    jl_define(*jl, "scroll",      native_scroll,       *loader);
+    jl_define(*jl, "require",     native_require,      *loader);
+    jl_define(*jl, "exec",        native_exec,         *loader);
+    jl_define(*jl, "exec-once",   native_exec_once,    *loader);
+    jl_define(*jl, "gesture",     native_gesture,      *loader);
 
     load_file(*jl, *loader, path);
     if !jl.failed  return true, "";
@@ -178,6 +180,8 @@ config_define_running :: (jl: *Jl) {
     jl_define(jl, "bind",       native_bind,            *running_loader);
     jl_define(jl, "bind-locked", native_bind_locked,    *running_loader);
     jl_define(jl, "unbind",     native_unbind,          *running_loader);
+    jl_define(jl, "bindswitch", native_bindswitch,      *running_loader);
+    jl_define(jl, "unbindswitch", native_unbindswitch,  *running_loader);
     jl_define(jl, "unbind-all", native_unbind_all,      *running_loader);
     jl_define(jl, "mouse",      native_mouse,           *running_loader);
     jl_define(jl, "scroll",     native_scroll,          *running_loader);
@@ -755,7 +759,57 @@ native_unbind :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     return jl_nil(jl);
 }
 
-// Drops every key, button and scroll binding, the built in number keys included.
+// (bindswitch "lid:on" :action), or "tablet:off" / "lid:toggle".
+native_bindswitch :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    switch_type, trigger := switch_combo(jl, jl_next_arg(jl, *args));
+    action, argument := parse_action(jl, c, *args, false);
+    if jl.failed  return jl_nil(jl);
+
+    remove_switch(c, switch_type, trigger);
+    array_add(*c.switches, .{switch_type, trigger, action, argument});
+    return jl_nil(jl);
+}
+
+native_unbindswitch :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
+    c := (cast(*Loader) data).config;
+    switch_type, trigger := switch_combo(jl, jl_next_arg(jl, *args));
+    if !jl.failed  remove_switch(c, switch_type, trigger);
+    return jl_nil(jl);
+}
+
+switch_combo :: (jl: *Jl, object: *Jl_Object) -> wlr_switch_type, Switch_Trigger {
+    text := to_lower_copy(jl_to_string(jl, object),, temp);
+    parts := split(text, ":",, temp);
+    if jl.failed || parts.count != 2 {
+        jl_fail(jl, "a switch binding is lid:on, lid:off, tablet:on, tablet:off or either :toggle");
+        return .LID, .OFF;
+    }
+
+    switch_type: wlr_switch_type;
+    if parts[0] == "lid"  switch_type = .LID;
+    else if parts[0] == "tablet"  switch_type = .TABLET_MODE;
+    else {
+        jl_fail(jl, "switch type must be lid or tablet");
+        return .LID, .OFF;
+    }
+
+    trigger: Switch_Trigger;
+    if parts[1] == "on"  trigger = .ON;
+    else if parts[1] == "off"  trigger = .OFF;
+    else if parts[1] == "toggle"  trigger = .TOGGLE;
+    else {
+        jl_fail(jl, "switch state must be on, off or toggle");
+        trigger = .OFF;
+    }
+    return switch_type, trigger;
+}
+
+remove_switch :: (c: *Config, switch_type: wlr_switch_type, trigger: Switch_Trigger) {
+    for c.switches  if it.switch_type == switch_type && it.trigger == trigger  remove it;
+}
+
+// Drops all bindings, the built-in number keys included.
 native_unbind_all :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     c.keys.count    = 0;
@@ -763,6 +817,7 @@ native_unbind_all :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c.buttons.count = 0;
     c.axes.count    = 0;
     c.gestures.count = 0;
+    c.switches.count = 0;
     c.number_keys   = false;
     return jl_nil(jl);
 }

@@ -33,6 +33,14 @@ BOUNDS_SINCE_VERSION          :: 4;
 WM_CAPABILITIES_SINCE_VERSION :: 5;
 SUSPENDED_SINCE_VERSION       :: 6;
 
+// What the rules have done to a window. A new title runs them again, and this keeps that from
+// redoing what the user has since undone, as sway runs each rule only once.
+Ruled :: struct {
+    floating, sticky: bool;
+    output:           *Output;  // Only compared, as it may be gone.
+    tags:             u32;
+}
+
 View :: struct {
     #as using owner: Owner;
 
@@ -54,6 +62,7 @@ View :: struct {
     mapped, floating, fullscreen: bool;
     urgent:                       bool;
     sticky:                       bool;
+    ruled:                        Ruled;
 
     inhibit_idle: Inhibit_Idle;  // From the rules; the client's own inhibitors are apart.
     border_width: s32 = -1;      // From the rules, -1 takes the setting.
@@ -251,22 +260,46 @@ window_settings :: (view: *View) -> Window_Rule {
     return result;
 }
 
-apply_rules :: (view: *View) {
-    rule := window_settings(view);
+// True if the window was moved or changed in a way that needs arranging.
+apply_rules :: (view: *View) -> bool {
+    rule   := window_settings(view);
+    before := view.ruled;
     view.inhibit_idle = rule.inhibit_idle;
-    view.floating ||= rule.floating;
-    view.sticky   ||= rule.sticky;
-    output := rule_output(rule);
-    if output       view_set_output(view, output);
-    if rule.given & .TAG {
-        tags := rule.tags;
-        name := ifx view.output then to_string(view.output.wlr.name) else "";
-        for 0..rule.tag_name_count - 1 {
-            tag := tag_by_name(*config, name, rule.tag_names[it]);
-            if tag  tags |= cast(u32) 1 << cast(u32) (tag - 1);
+
+    if rule.floating && !view.ruled.floating {
+        view.ruled.floating = true;
+        if !view.floating {
+            view.floating = true;
+            if !view.fullscreen  view.floating_rect = view.rect;
         }
-        if tags  view.tags = tags;
     }
+    if rule.sticky && !view.ruled.sticky {
+        view.ruled.sticky = true;
+        view.sticky       = true;
+    }
+
+    moved  := false;
+    output := rule_output(rule);
+    if output && output != view.ruled.output {
+        view.ruled.output = output;
+        moved = output != view.output;
+        if moved  view_set_output(view, output);
+    }
+
+    tags := rule.tags;
+    name := ifx view.output then to_string(view.output.wlr.name) else "";
+    for 0..rule.tag_name_count - 1 {
+        tag := tag_by_name(*config, name, rule.tag_names[it]);
+        if tag  tags |= cast(u32) 1 << cast(u32) (tag - 1);
+    }
+    // Moving resets the tags, so they are set again then.
+    if rule.given & .TAG && tags && (moved || tags != view.ruled.tags) {
+        view.ruled.tags = tags;
+        view.tags       = tags;
+    }
+
+    return view.ruled.floating != before.floating || view.ruled.sticky != before.sticky ||
+           view.ruled.output != before.output || view.ruled.tags != before.tags;
 }
 
 // Null if the rule names none, or one that cannot hold windows.
@@ -329,6 +362,17 @@ on_view_destroy :: (view: *View, _: *void) {
 
 on_view_renamed :: (view: *View, _: *void) {
     if !view.mapped  return;
+    if !view.unmanaged {
+        previous := view.output;
+        border   := view.border_width;
+        changed  := !view_parent(view) && apply_rules(view);
+        apply_border_rules(view);
+        if changed || border != view.border_width {
+            if previous != view.output  arrange(previous);
+            arrange(view.output);
+            focus_top();
+        }
+    }
     foreign_toplevel_update(view);
     taskbar_rename(view);
     print_status();

@@ -147,6 +147,7 @@ enable_output :: (wlr: *wlr_output) -> bool {
     committed := wlr_output_commit_state(wlr, *state);
     wlr_output_state_finish(*state);
     if committed && output  output.rule_stale = false;
+    if !committed  log_error("Could not apply settings to output %.", to_string(wlr.name));
     return committed;
 }
 
@@ -302,7 +303,7 @@ on_output_frame :: (output: *Output, _: *void) {
     if config.allow_tearing && output_wants_tearing(output)  commit_tearing(output);
     else {
         options := scene_options(output);
-        wlr_scene_output_commit(output.scene_output, *options);
+        if !wlr_scene_output_commit(output.scene_output, *options)  log_commit_failure(output);
     }
 
     // Sent even if nothing was drawn: a commit leaves no frame needed, and clients wait for this.
@@ -338,13 +339,20 @@ commit_tearing :: (output: *Output) {
     // Drivers refuse tearing for some commits, such as ones that also move a cursor plane.
     state.tearing_page_flip = true;
     if !wlr_output_test_state(output.wlr, *state)  state.tearing_page_flip = false;
-    wlr_output_commit_state(output.wlr, *state);
+    if !wlr_output_commit_state(output.wlr, *state)  log_commit_failure(output);
+}
+
+log_commit_failure :: (output: *Output) {
+    log_error("Could not commit a frame on output %.", to_string(output.wlr.name));
 }
 
 // Nested backends resize their window through this.
 on_output_request_state :: (output: *Output, data: *void) {
     event := cast(*wlr_output_event_request_state) data;
-    wlr_output_commit_state(output.wlr, event.state);
+    if !wlr_output_commit_state(output.wlr, event.state) {
+        log_error("Could not apply the requested state to output %.", to_string(output.wlr.name));
+        return;
+    }
     on_layout_change(*server, null);
 }
 

@@ -114,13 +114,13 @@ Ipc_Thread :: #import "Thread";
 
 HOST_CONFIG_FORMS :: string.[
     "bind", "bind-locked", "unbind", "unbind-all",
-    "mouse", "scroll", "gesture", "set", "reload",
+    "bindswitch", "unbindswitch", "mouse", "scroll", "gesture", "set", "reload",
 ];
 
 HOST_QUERY_FORMS :: string.[
     "get", "session", "outputs", "tags", "views", "focused",
     "layers", "inputs", "binds", "mouse-binds", "scroll-binds",
-    "gestures", "rules",
+    "gestures", "switch-binds", "rules",
 ];
 
 Client_Job :: struct {

@@ -22,6 +22,7 @@ tablet_add :: (device: *wlr_input_device) {
     tablet.v2     = wlr_tablet_create(manager, server.seat, device);
     array_add(*tablets, tablet);
     listen(*tablet.destroy, *device.events.destroy, tablet, on_tablet_destroy);
+    for pads  if pad_group_matches(it.device, device)  attach_pad(it, tablet);
 }
 
 tablet_pad_add :: (device: *wlr_input_device) {
@@ -30,10 +31,12 @@ tablet_pad_add :: (device: *wlr_input_device) {
     pad.v2     = wlr_tablet_pad_create(manager, server.seat, device);
     pad.wlr    = wlr_tablet_pad_from_input_device(device);
     array_add(*pads, pad);
-    listen(*pad.destroy, *device.events.destroy,      pad, on_pad_destroy);
-    listen(*pad.button,  *pad.wlr.events.button,      pad, on_pad_button);
-    listen(*pad.ring,    *pad.wlr.events.ring,        pad, on_pad_ring);
-    listen(*pad.strip,   *pad.wlr.events.strip,       pad, on_pad_strip);
+    listen(*pad.destroy, *device.events.destroy,        pad, on_pad_destroy);
+    listen(*pad.attach,  *pad.wlr.events.attach_tablet, pad, on_pad_attach);
+    listen(*pad.button,  *pad.wlr.events.button,        pad, on_pad_button);
+    listen(*pad.ring,    *pad.wlr.events.ring,          pad, on_pad_ring);
+    listen(*pad.strip,   *pad.wlr.events.strip,         pad, on_pad_strip);
+    for tablets  if pad_group_matches(device, it.device) { attach_pad(pad, it); break; }
     pad_enter(pad, server.seat.keyboard_state.focused_surface);
 }
 
@@ -61,8 +64,9 @@ Pad :: struct {
     device:  *wlr_input_device;
     wlr:     *wlr_tablet_pad;
     v2:      *wlr_tablet_v2_tablet_pad;
+    tablet:  *Tablet;        // Null until known.
     surface: *wlr_surface;  // The one it has entered.
-    destroy, button, ring, strip, surface_destroy: Listener;
+    destroy, attach, button, ring, strip, surface_destroy: Listener;
 }
 
 manager: *wlr_tablet_manager_v2;
@@ -99,6 +103,10 @@ on_tool_destroy :: (wlr: *wlr_tablet_tool, _: *void) {
 }
 
 on_tablet_destroy :: (tablet: *Tablet, _: *void) {
+    for pads  if it.tablet == tablet {
+        pad_leave(it);
+        it.tablet = null;
+    }
     array_unordered_remove_by_value(*tablets, tablet);
     unlisten(*tablet.destroy);
     free(tablet);
@@ -294,16 +302,32 @@ pad_enter :: (pad: *Pad, surface: *wlr_surface) {
     listen(*pad.surface_destroy, *surface.events.destroy, pad, on_pad_surface_destroy);
 }
 
-// libinput puts a pad and its tablet in one device group.
+pad_group_matches :: (pad: *wlr_input_device, tablet: *wlr_input_device) -> bool {
+    if !wlr_input_device_is_libinput(pad) || !wlr_input_device_is_libinput(tablet)  return false;
+    pad_group := libinput_device_get_device_group(wlr_libinput_get_device_handle(pad));
+    tablet_group := libinput_device_get_device_group(wlr_libinput_get_device_handle(tablet));
+    return pad_group != null && pad_group == tablet_group;
+}
+
+attach_pad :: (pad: *Pad, tablet: *Tablet) {
+    if pad.tablet == tablet  return;
+    pad_leave(pad);
+    pad.tablet = tablet;
+    pad_enter(pad, server.seat.keyboard_state.focused_surface);
+}
+
+// Only the Wayland backend sends this; libinput's are paired by device group.
+on_pad_attach :: (pad: *Pad, data: *void) {
+    wlr := cast(*wlr_tablet_tool) data;
+    if !wlr.data  return;
+    tool := cast(*Tool) wlr.data;
+    if array_find(tablets, tool.tablet)  attach_pad(pad, tool.tablet);
+}
+
+// With a single tablet there is nothing else an unpaired pad could belong to.
 tablet_of :: (pad: *Pad) -> *Tablet {
-    if wlr_input_device_is_libinput(pad.device) {
-        group := libinput_device_get_device_group(wlr_libinput_get_device_handle(pad.device));
-        for tablets {
-            if !wlr_input_device_is_libinput(it.device)  continue;
-            if libinput_device_get_device_group(wlr_libinput_get_device_handle(it.device)) == group  return it;
-        }
-    }
-    return ifx tablets.count then tablets[0] else null;
+    if pad.tablet  return pad.tablet;
+    return ifx tablets.count == 1 then tablets[0] else null;
 }
 
 on_pad_surface_destroy :: (pad: *Pad, _: *void) {
@@ -314,7 +338,7 @@ on_pad_surface_destroy :: (pad: *Pad, _: *void) {
 on_pad_destroy :: (pad: *Pad, _: *void) {
     pad_leave(pad);
     array_unordered_remove_by_value(*pads, pad);
-    unlisten(*pad.destroy, *pad.button, *pad.ring, *pad.strip);
+    unlisten(*pad.destroy, *pad.attach, *pad.button, *pad.ring, *pad.strip);
     free(pad);
 }
 

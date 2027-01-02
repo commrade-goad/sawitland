@@ -90,38 +90,45 @@ configure_pointer :: (input: *Input_Device) {
     settings := input.settings.pointer;
     touchpad := input_type(device) == "touchpad";
 
+    apply :: (setting: string, status: libinput_config_status, caller := #scope_caller) #expand {
+        if status != .SUCCESS {
+            log_error("Could not set libinput % on %: %.", setting, to_string(caller.device.name),
+                      to_string(libinput_config_status_to_str(status)));
+        }
+    }
+
     if touchpad {
-        libinput_device_config_tap_set_enabled(handle, xx ifx settings.tap_to_click then 1 else 0);
-        libinput_device_config_tap_set_drag_enabled(handle, xx ifx settings.tap_and_drag then 1 else 0);
-        libinput_device_config_tap_set_drag_lock_enabled(handle, xx ifx settings.drag_lock then 1 else 0);
-        libinput_device_config_tap_set_button_map(handle, settings.tap_button_map);
+        apply("tap-to-click", libinput_device_config_tap_set_enabled(handle, xx ifx settings.tap_to_click then 1 else 0));
+        apply("tap-and-drag", libinput_device_config_tap_set_drag_enabled(handle, xx ifx settings.tap_and_drag then 1 else 0));
+        apply("drag-lock", libinput_device_config_tap_set_drag_lock_enabled(handle, xx ifx settings.drag_lock then 1 else 0));
+        apply("tap-button-map", libinput_device_config_tap_set_button_map(handle, settings.tap_button_map));
     }
     if libinput_device_config_scroll_has_natural_scroll(handle) {
-        libinput_device_config_scroll_set_natural_scroll_enabled(handle, xx ifx settings.natural_scroll then 1 else 0);
+        apply("natural-scroll", libinput_device_config_scroll_set_natural_scroll_enabled(handle, xx ifx settings.natural_scroll then 1 else 0));
     }
     if libinput_device_config_dwt_is_available(handle) {
-        libinput_device_config_dwt_set_enabled(handle, xx ifx settings.disable_while_typing then 1 else 0);
+        apply("disable-while-typing", libinput_device_config_dwt_set_enabled(handle, xx ifx settings.disable_while_typing then 1 else 0));
     }
     if libinput_device_config_left_handed_is_available(handle) {
-        libinput_device_config_left_handed_set(handle, xx ifx settings.left_handed then 1 else 0);
+        apply("left-handed", libinput_device_config_left_handed_set(handle, xx ifx settings.left_handed then 1 else 0));
     }
     if libinput_device_config_middle_emulation_is_available(handle) {
-        libinput_device_config_middle_emulation_set_enabled(handle, xx ifx settings.middle_emulation then 1 else 0);
+        apply("middle-emulation", libinput_device_config_middle_emulation_set_enabled(handle, xx ifx settings.middle_emulation then 1 else 0));
     }
     if libinput_device_config_scroll_get_methods(handle) != xx libinput_config_scroll_method.NO_SCROLL {
-        libinput_device_config_scroll_set_method(handle, settings.scroll_method);
+        apply("scroll-method", libinput_device_config_scroll_set_method(handle, settings.scroll_method));
     }
     if libinput_device_config_click_get_methods(handle) != xx libinput_config_click_method.NONE {
         method := settings.click_method;
         if method == CLICK_DEFAULT  method = libinput_device_config_click_get_default_method(handle);
-        libinput_device_config_click_set_method(handle, method);
+        apply("click-method", libinput_device_config_click_set_method(handle, method));
     }
     if libinput_device_config_send_events_get_modes(handle) {
-        libinput_device_config_send_events_set_mode(handle, xx settings.send_events);
+        apply("send-events", libinput_device_config_send_events_set_mode(handle, xx settings.send_events));
     }
     if libinput_device_config_accel_is_available(handle) {
-        libinput_device_config_accel_set_profile(handle, settings.accel_profile);
-        libinput_device_config_accel_set_speed(handle, settings.accel_speed);
+        apply("accel-profile", libinput_device_config_accel_set_profile(handle, settings.accel_profile));
+        apply("accel-speed", libinput_device_config_accel_set_speed(handle, settings.accel_speed));
     }
 }
 

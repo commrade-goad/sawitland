@@ -4,6 +4,7 @@ Input_Device :: struct {
     settings: Input_Settings;  // Strings in here belong to the config.
     rejoin:   bool;            // A keyboard taken out to be set up again.
     destroy:  Listener;
+    switch_toggle: Listener;  // Switches only.
 }
 
 input_devices: [..] *Input_Device;
@@ -20,6 +21,7 @@ input_type :: (device: *wlr_input_device) -> string {
         case .TOUCH;       return "touch";
         case .TABLET;      return "tablet";
         case .TABLET_PAD;  return "tablet-pad";
+        case .SWITCH;      return "switch";
         case .POINTER;
             if wlr_input_device_is_libinput(device) &&
                libinput_device_config_tap_get_finger_count(wlr_libinput_get_device_handle(device)) > 0  return "touchpad";

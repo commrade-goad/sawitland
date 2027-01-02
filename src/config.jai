@@ -148,6 +148,7 @@ Config :: struct {
     buttons:       [..] Button_Binding;
     axes:          [..] Axis_Binding;
     gestures:      [..] Gesture_Binding;
+    switches:      [..] Switch_Binding;
     inputs:        [..] Input_Rule;
 
     strings: [..] string;  // Copies owned by this config.
@@ -220,5 +221,6 @@ destroy_config :: (c: *Config) {
     array_reset(*c.buttons);
     array_reset(*c.axes);
     array_reset(*c.gestures);
+    array_reset(*c.switches);
     array_reset(*c.inputs);
 }

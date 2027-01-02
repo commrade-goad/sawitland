@@ -37,6 +37,7 @@ WLROOTS_HEADERS :: string.[
     "wlr/types/wlr_xdg_activation_v1.h",
     "wlr/types/wlr_fractional_scale_v1.h",
     "wlr/types/wlr_input_device.h",
+    "wlr/types/wlr_switch.h",
     "wlr/types/wlr_input_method_v2.h",
     "wlr/types/wlr_text_input_v3.h",
     "wlr/types/wlr_output_power_management_v1.h",

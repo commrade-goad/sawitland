@@ -11,6 +11,15 @@ Key_Binding :: struct {
     argument: Argument;
 }
 
+Switch_Trigger :: enum { OFF; ON; TOGGLE; }  // OFF and ON are numbered as in wlr_switch_state.
+
+Switch_Binding :: struct {
+    switch_type: wlr_switch_type;
+    trigger:     Switch_Trigger;
+    action:      (argument: Argument);
+    argument:    Argument;
+}
+
 keyboards: [..] *Keyboard;
 group_settings: Keyboard_Settings;  // What the group was last set up with.
 
@@ -86,15 +95,34 @@ advertise_capabilities :: () {
 on_input_device_destroy :: (input: *Input_Device, _: *void) {
     array_unordered_remove_by_value(*input_devices, input);
     advertise_capabilities();
+    unlisten(*input.switch_toggle);
     unlisten(*input.destroy);
     free(input);
+}
+
+// A binding for the new state wins over a :toggle one.
+on_switch_toggle :: (_: *Input_Device, data: *void) {
+    event := cast(*wlr_switch_toggle_event) data;
+    idle_activity();
+
+    found: *Switch_Binding;
+    for * config.switches {
+        if it.switch_type != event.switch_type  continue;
+        if it.trigger == cast(Switch_Trigger) event.switch_state {
+            found = it;
+            break;
+        }
+        if it.trigger == .TOGGLE  found = it;
+    }
+    // Closing the lid of a locked laptop should still turn the screen off.
+    if found && (!server.locked || found.action == dpms)  found.action(found.argument);
 }
 
 on_new_input :: (_: *Server, data: *void) {
     device := cast(*wlr_input_device) data;
     input: *Input_Device;
     if device.type == .KEYBOARD || device.type == .POINTER || device.type == .TOUCH ||
-       device.type == .TABLET || device.type == .TABLET_PAD {
+       device.type == .TABLET || device.type == .TABLET_PAD || device.type == .SWITCH {
         input = New(Input_Device);
         input.device   = device;
         input.settings = device_settings(device);
@@ -117,6 +145,9 @@ on_new_input :: (_: *Server, data: *void) {
             map_input_device(input);
         case .TABLET_PAD;
             tablet_pad_add(device);
+        case .SWITCH;
+            switch_device := wlr_switch_from_input_device(device);
+            listen(*input.switch_toggle, *switch_device.events.toggle, input, on_switch_toggle);
     }
     advertise_capabilities();
 }
