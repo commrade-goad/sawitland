@@ -139,6 +139,7 @@ run_query :: (path: string, code: string, last: *string, has_last: *bool) {
 }
 
 subscribe_stream :: (path: string, request: string, code: string) {
+    stop_on_signals();
     fd := connect_and_send(path, request);
     defer Posix.close(fd);
 
@@ -198,6 +199,18 @@ subscribe_stream :: (path: string, request: string, code: string) {
         write_string(text, to_standard_error = failed);
         if failed  exit(1);
     }
+}
+
+on_stop_signal :: (signo: s32) #c_call {
+    Posix._exit(0);
+}
+
+stop_on_signals :: () {
+    action: Posix.sigaction_t;
+    action.sa_handler = on_stop_signal;
+    Posix.sigemptyset(*action.sa_mask);
+    Posix.sigaction(Posix.SIGINT,  *action, null);
+    Posix.sigaction(Posix.SIGTERM, *action, null);
 }
 
 read_all :: (fd: s32) -> string {
