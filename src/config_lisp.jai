@@ -209,12 +209,14 @@ native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     old     := config;
     changed := config;
     // `old` still needs the lists as they were.
-    changed.inputs  = [..] Input_Rule.{};
-    changed.outputs = [..] Output_Rule.{};
-    changed.windows = [..] Window_Rule.{};
-    for config.inputs   array_add(*changed.inputs, it);
-    for config.outputs  array_add(*changed.outputs, it);
-    for config.windows  array_add(*changed.windows, it);
+    changed.inputs    = [..] Input_Rule.{};
+    changed.outputs   = [..] Output_Rule.{};
+    changed.windows   = [..] Window_Rule.{};
+    changed.tag_names = [..] Tag_Name.{};
+    for config.inputs     array_add(*changed.inputs, it);
+    for config.outputs    array_add(*changed.outputs, it);
+    for config.windows    array_add(*changed.windows, it);
+    for config.tag_names  array_add(*changed.tag_names, it);
 
     loader := Loader.{config = *changed};
     native_set(jl, args, *loader);
@@ -223,12 +225,14 @@ native_set_running :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         array_reset(*changed.inputs);
         array_reset(*changed.outputs);
         array_reset(*changed.windows);
+        array_reset(*changed.tag_names);
     } else {
         config = changed;
         apply_config(*old);
         array_reset(*old.inputs);
         array_reset(*old.outputs);
         array_reset(*old.windows);
+        array_reset(*old.tag_names);
     }
     return jl_nil(jl);
 }
@@ -305,12 +309,12 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     if jl_is_nil(args) {
-        jl_fail(jl, "set takes :wm, :output, :input, :window or :animation first");
+        jl_fail(jl, "set takes :wm, :output, :input, :window, :animation or :tag first");
         return jl_nil(jl);
     }
     kind := jl_to_key(jl, jl_next_arg(jl, *args));
-    if !jl.failed && kind != "wm" && kind != "output" && kind != "input" && kind != "window" && kind != "animation" {
-        jl_fail(jl, "set takes :wm, :output, :input, :window or :animation first, not :%", kind);
+    if !jl.failed && kind != "wm" && kind != "output" && kind != "input" && kind != "window" && kind != "animation" && kind != "tag" {
+        jl_fail(jl, "set takes :wm, :output, :input, :window, :animation or :tag first, not :%", kind);
     }
 
     pairs: [..] Pair;
@@ -328,6 +332,7 @@ native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         case "input";     set_input(jl, c, pairs);
         case "window";    set_window(jl, c, pairs);
         case "animation"; set_animation(jl, c, pairs);
+        case "tag";       set_tag(jl, c, pairs);
     }
     return jl_nil(jl);
 }
@@ -345,6 +350,33 @@ selector :: (jl: *Jl, pairs: [] Pair, name: string) -> string {
         return text;
     }
     return "";
+}
+
+set_tag :: (jl: *Jl, c: *Config, pairs: [] Pair) {
+    tag := 0;
+    value: *Jl_Object;
+    output := selector(jl, pairs, "output");
+    for pairs {
+        if jl.failed  return;
+        if it.key == {
+            case "id";      tag = xx number(jl, it.value, 1, MAX_TAGS);
+            case "output";
+            case "name";    value = it.value;
+            case;           jl_fail(jl, "unknown :tag setting :%", it.key);
+        }
+    }
+    if !jl.failed && !tag    jl_fail(jl, "say which tag with :id");
+    if !jl.failed && !value  jl_fail(jl, "nothing to set");
+    if jl.failed  return;
+
+    name: string;
+    if !jl_is_nil(value) {
+        name = jl_to_string(jl, value);
+        if !jl.failed && (!name || name == "all")  jl_fail(jl, "a tag cannot be called \"%\", nil takes a name back", name);
+        if jl.failed  return;
+    }
+    for c.tag_names  if it.tag == tag && it.output == output  remove it;
+    if name  array_add(*c.tag_names, .{tag, keep(c, output), keep(c, name)});
 }
 
 set_wm :: (jl: *Jl, c: *Config, key: string, value: *Jl_Object) {
@@ -555,7 +587,7 @@ set_window :: (jl: *Jl, c: *Config, pairs: [] Pair) {
         if it.key == {
             case "floating";  rule.floating = !jl_is_nil(value);
             case "sticky";    rule.sticky   = !jl_is_nil(value);
-            case "tag";       rule.tags     = tag_mask(jl, value);
+            case "tag";       rule_tags(jl, c, *rule, value);
             case "output";    rule.output   = keep(c, jl_to_string(jl, value));
             case "border-width";  rule.border_width = xx number(jl, value, 0, 100);
             case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
@@ -661,15 +693,26 @@ animation_curve :: (jl: *Jl, value: *Jl_Object) -> [4] float {
     return curve;
 }
 
-// A tag, or a list of them.
-tag_mask :: (jl: *Jl, value: *Jl_Object) -> u32 {
-    if value.type != .PAIR  return 1 << (cast(u32) number(jl, value, 1, MAX_TAGS) - 1);
-    mask: u32;
+// A tag's number or name, or a list of them.
+rule_tags :: (jl: *Jl, c: *Config, rule: *Window_Rule, value: *Jl_Object) {
+    rule.tags = 0;
+    rule.tag_name_count = 0;
     rest := value;
-    while !jl_is_nil(rest) && !jl.failed {
-        mask |= 1 << (cast(u32) number(jl, jl_next_arg(jl, *rest), 1, MAX_TAGS) - 1);
+    while !jl.failed {
+        item := value;
+        if value.type == .PAIR  item = jl_next_arg(jl, *rest);
+        if item.type == .STRING {
+            if rule.tag_name_count == MAX_RULE_TAG_NAMES {
+                jl_fail(jl, "at most % tag names in a rule", MAX_RULE_TAG_NAMES);
+                return;
+            }
+            rule.tag_names[rule.tag_name_count] = keep(c, item.text);
+            rule.tag_name_count += 1;
+        } else {
+            rule.tags |= 1 << (cast(u32) number(jl, item, 1, MAX_TAGS) - 1);
+        }
+        if value.type != .PAIR || jl_is_nil(rest)  break;
     }
-    return mask;
 }
 
 // (bind "Mod+Shift+Return" :zoom), (bind "Mod+p" :spawn "tmenu_run"). Replaces the same keys.
@@ -838,8 +881,18 @@ parse_action :: (jl: *Jl, c: *Config, args: **Jl_Object, for_mouse: bool) -> Act
         case .VIEW_TAG; #through;
         case .TAG;
             if value.type == .NUMBER  argument.i = 1 << (cast(int) number(jl, value, 1, xx tag_count) - 1);
-            else if jl_to_string(jl, value) == "all"  argument.i = (1 << tag_count) - 1;
-            else  jl_fail(jl, "a tag is 1 to % or \"all\"", tag_count);
+            else {
+                text := jl_to_string(jl, value);
+                if      text == "all"  argument.i = (1 << tag_count) - 1;
+                else if !text          jl_fail(jl, "a tag is 1 to %, its name or \"all\"", tag_count);
+                else if c              argument.command = keep(c, text);  // Looked up when used.
+                else {
+                    output := server.selected_output;
+                    tag := tag_by_name(*config, ifx output then to_string(output.wlr.name) else "", text);
+                    if tag  argument.i = 1 << (tag - 1);
+                    else    jl_fail(jl, "no tag is called \"%\"", text);
+                }
+            }
         case .DIRECTION;
             argument.i = choice(jl, value, DIRECTIONS);
         case .POWER;

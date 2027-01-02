@@ -50,6 +50,9 @@ workspace_sync :: () {
             }
             if !handle  handle = create_handle(output, state, tag);
             state.handles[tag] = handle;
+            name := tag_name(*config, to_string(output.wlr.name), tag + 1);
+            if !name  name = tprint("%", tag + 1);
+            wlr_ext_workspace_handle_v1_set_name(handle, temp_c_string(name));
             wlr_ext_workspace_handle_v1_set_active(handle, (output.tags & bit) != 0);
             wlr_ext_workspace_handle_v1_set_urgent(handle, (urgent & bit) != 0);
         }
@@ -79,7 +82,6 @@ create_handle :: (output: *Output, state: *Output_Workspaces, tag: int) -> *wlr_
     id := temp_c_string(tprint("%:%", to_string(output.wlr.name), tag + 1));
     handle := wlr_ext_workspace_handle_v1_create(manager, id, CAN_ACTIVATE | CAN_DEACTIVATE);
     wlr_ext_workspace_handle_v1_set_group(handle, state.group);
-    wlr_ext_workspace_handle_v1_set_name(handle, temp_c_string(tprint("%", tag + 1)));
     coordinate := cast(u32) tag;
     wlr_ext_workspace_handle_v1_set_coordinates(handle, *coordinate, 1);
     return handle;

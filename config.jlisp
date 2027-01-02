@@ -61,6 +61,10 @@ systemctl --user restart xdg-desktop-portal
 
 ;; Read a setting back with (get :wm :gap), also from mandor-jaluk.
 
+;; Tag names, shown by bars. A name works where the number does: 'view "web", :tag "web".
+; (set :tag :id 1 :name "web")
+; (set :tag :id 1 :output "HDMI-A-1" :name "mail")   ; another name on that output
+
 ;; Animations, off unless :enabled. Without :on a setting goes for every event.
 ;;   :duration  milliseconds, 0 to 2000
 ;;   :curve     "linear" "ease-in" "ease-out" "ease-in-out" "overshoot", or a bezier [x1 y1 x2 y2]

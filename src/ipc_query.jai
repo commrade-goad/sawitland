@@ -26,12 +26,12 @@ query_define :: (jl: *Jl) {
 // one key. Colors are 0xRRGGBBAA numbers.
 native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if jl_is_nil(args) {
-        jl_fail(jl, "get takes :wm, :output, :input, :window or :animation first");
+        jl_fail(jl, "get takes :wm, :output, :input, :window, :animation or :tag first");
         return jl_nil(jl);
     }
     kind := jl_to_key(jl, jl_next_arg(jl, *args));
 
-    SELECTORS := string.["name", "type", "app-id", "title", "on"];
+    SELECTORS := string.["name", "type", "app-id", "title", "on", "id", "output"];
     allowed: [] string;
     if kind == {
         case "wm";
@@ -39,35 +39,49 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
         case "input";   allowed = .["type", "name"];
         case "window";  allowed = .["app-id", "title"];
         case "animation";  allowed = .["on"];
-        case;           jl_fail(jl, "get takes :wm, :output, :input, :window or :animation first, not :%", kind);
+        case "tag";     allowed = .["id", "output"];
+        case;           jl_fail(jl, "get takes :wm, :output, :input, :window, :animation or :tag first, not :%", kind);
     }
 
-    name, type, app_id, title, on, key: string;
+    name, type, app_id, title, on, output, key: string;
+    id := 0;
     while !jl_is_nil(args) && !jl.failed {
         word := jl_to_key(jl, jl_next_arg(jl, *args));
         if jl.failed  break;
-        if !array_find(SELECTORS, word) {
+        // A tag's name is what is asked for, not what picks the tag.
+        if !array_find(SELECTORS, word) || (kind == "tag" && word == "name") {
             if !jl_is_nil(args)  jl_fail(jl, ":% is the key to get, nothing comes after it", word);
             key = word;
             break;
         }
         if !array_find(allowed, word)  jl_fail(jl, ":% does not select a :%", word, kind);
-        value := jl_to_string(jl, jl_next_arg(jl, *args));
+        given := jl_next_arg(jl, *args);
+        if word == "id" {
+            number := jl_to_number(jl, given);
+            if !jl.failed && !(number >= 1 && number <= MAX_TAGS)  jl_fail(jl, "no tag %", number);
+            if !jl.failed  id = xx number;
+            continue;
+        }
+        value := jl_to_string(jl, given);
         if word == {
             case "name";    name   = value;
             case "type";    type   = value;
             case "app-id";  app_id = value;
             case "title";   title  = value;
             case "on";      on     = value;
+            case "output";  output = value;
         }
     }
     if type && !array_find(INPUT_TYPES, type)  jl_fail(jl, "no input :type \"%\", there are %", type, INPUT_TYPES);
     if type && name  jl_fail(jl, "select an input by :type or by :name, not both");
     if on && !array_find(ANIMATION_EVENTS, on)  jl_fail(jl, "no animation :on \"%\", there are %", on, ANIMATION_EVENTS);
+    if !jl.failed && kind == "tag" && !id  jl_fail(jl, "say which tag with :id");
     if jl.failed  return jl_nil(jl);
 
     p := plist(jl);
     if kind == {
+        case "tag";
+            put(*p, "name", optional(jl, tag_name(*config, output, id)));
         case "wm";
             for WM_KEYS  put(*p, it, wm_value(jl, it));
             put(*p, "number-keys", config.number_keys);  // Only (unbind-all) turns it off.
@@ -95,7 +109,11 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
                 rule.given |= it.given;
                 if it.given & .FLOATING      rule.floating     = it.floating;
                 if it.given & .STICKY        rule.sticky       = it.sticky;
-                if it.given & .TAG           rule.tags         = it.tags;
+                if it.given & .TAG {
+                    rule.tags           = it.tags;
+                    rule.tag_names      = it.tag_names;
+                    rule.tag_name_count = it.tag_name_count;
+                }
                 if it.given & .OUTPUT        rule.output       = it.output;
                 if it.given & .BORDER_WIDTH  rule.border_width = it.border_width;
                 if it.given & .INHIBIT_IDLE  rule.inhibit_idle = it.inhibit_idle;
@@ -185,7 +203,11 @@ window_value :: (jl: *Jl, rule: Window_Rule, key: string) -> *Jl_Object {
     if key == {
         case "floating";      return jl_bool(jl, rule.floating);
         case "sticky";        return jl_bool(jl, rule.sticky);
-        case "tag";           return tag_list(jl, rule.tags);
+        case "tag";
+            result := jl_nil(jl);
+            for < 0..rule.tag_name_count - 1  result = jl_cons(jl, jl_string(jl, rule.tag_names[it]), result);
+            for < 0..MAX_TAGS - 1  if rule.tags & (1 << cast(u32) it)  result = jl_cons(jl, jl_number(jl, xx (it + 1)), result);
+            return list_of(jl, result);
         case "output";        return jl_string(jl, rule.output);
         case "border-width";  return jl_number(jl, xx rule.border_width);
         case "inhibit-idle";  return jl_string(jl, name_of(INHIBIT_IDLE, xx rule.inhibit_idle));
@@ -303,9 +325,10 @@ native_session :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 // What (outputs), (views) and (tags) can be narrowed by: a monitor's name as a string, or
 // "focused" for the focused one ("" is all of them), a tag's number, and the symbols in `flags`.
 Filter :: struct {
-    monitor: string;
-    tag:     int;
-    flags:   u32;  // A bit for each name in the `flags` that were allowed.
+    monitor:  string;
+    tag:      int;
+    tag_name: string;
+    flags:    u32;  // A bit for each name in the `flags` that were allowed.
 }
 
 parse_filter :: (jl: *Jl, args: *Jl_Object, flags: [] string, takes_tag := false) -> Filter {
@@ -334,6 +357,12 @@ parse_filter :: (jl: *Jl, args: *Jl_Object, flags: [] string, takes_tag := false
     if filter.monitor && filter.monitor != "focused" {
         found := false;
         for server.outputs  if to_string(it.wlr.name) == filter.monitor  found = true;
+        // Where a tag's number would do, its name does too.
+        if !found && takes_tag  for config.tag_names  if it.name == filter.monitor {
+            filter.tag_name = filter.monitor;
+            filter.monitor  = "";
+            return filter;
+        }
         if !found  jl_fail(jl, "no output named %", filter.monitor);
     }
     return filter;
@@ -389,6 +418,8 @@ native_tags :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
            (!caller.keep || (caller.keep & caller.ACTIVE && state.active) || (caller.keep & caller.OCCUPIED && occupied) || (caller.keep & caller.URGENT && state.urgent)) {
             p := plist(caller.jl);
             put(*p, "id",       tag);
+            name := tag_name(*config, ifx monitor then to_string(monitor) else "", tag);
+            put(*p, "name",     jl_string(caller.jl, ifx name then name else tprint("%", tag)));
             put(*p, "output",   text(caller.jl, monitor));
             put(*p, "active",   state.active);
             put(*p, "focused",  state.focused);
@@ -599,6 +630,10 @@ native_views :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     for < server.views {
         if !wanted(filter, it.output)  continue;
         if filter.tag && !(it.tags & (cast(u32) 1 << cast(u32) (filter.tag - 1)))  continue;
+        if filter.tag_name {
+            tag := tag_by_name(*config, ifx it.output then to_string(it.output.wlr.name) else "", filter.tag_name);
+            if !tag || !(it.tags & (cast(u32) 1 << cast(u32) (tag - 1)))  continue;
+        }
         if filter.flags && !(it.output && view_visible(it, it.output))  continue;
         result = jl_cons(jl, describe_view(jl, it), result);
     }
@@ -835,7 +870,8 @@ describe_bind :: (jl: *Jl, mods: u32, key: string, action: (argument: Argument),
                 if argument.command  value = jl_cons(jl, value, jl_cons(jl, jl_string(jl, argument.command), jl_nil(jl)));
             case .VIEW_TAG; #through;
             case .TAG;
-                if argument.i == (1 << MAX_TAGS) - 1  value = jl_string(jl, "all");
+                if argument.command  value = jl_string(jl, argument.command);
+                else if argument.i == (1 << MAX_TAGS) - 1           value = jl_string(jl, "all");
                 else for 0..MAX_TAGS - 1  if argument.i == 1 << it  value = jl_number(jl, xx (it + 1));
         }
         break;
@@ -900,12 +936,22 @@ native_gestures :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     only: string;
     if !jl_is_nil(args)  only = jl_to_key(jl, jl_next_arg(jl, *args));
-    if !jl.failed && only && only != "output" && only != "input" && only != "window" && only != "animation" {
-        jl_fail(jl, "rules takes :output, :input, :window or :animation");
+    if !jl.failed && only && only != "output" && only != "input" && only != "window" && only != "animation" && only != "tag" {
+        jl_fail(jl, "rules takes :output, :input, :window, :animation or :tag");
     }
     result := jl_nil(jl);
     if jl.failed  return result;
 
+    if !only || only == "tag" {
+        for < config.tag_names {
+            p := plist(jl);
+            put(*p, "kind", jl_symbol(jl, ":tag"));
+            put(*p, "id",   it.tag);
+            if it.output  put(*p, "output", jl_string(jl, it.output));
+            put(*p, "name", jl_string(jl, it.name));
+            result = jl_cons(jl, finish(*p), result);
+        }
+    }
     if !only || only == "animation" {
         for < rule, index: config.animation {
             if !rule.given  continue;

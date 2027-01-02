@@ -60,6 +60,13 @@ compute_state_hashes :: () -> State_Hashes {
         hash_u64(*layout_h, mfact_bits);
     }
 
+    for config.tag_names {
+        hash_u64(*tags_h, cast(u64) it.tag);
+        for byte: cast([] u8) it.output  hash_byte(*tags_h, byte);
+        hash_byte(*tags_h, 0);
+        for byte: cast([] u8) it.name    hash_byte(*tags_h, byte);
+    }
+
     for view: server.views {
         hash_u64(*tags_h, cast(u64) view.output);
         hash_u64(*tags_h, view.tags);

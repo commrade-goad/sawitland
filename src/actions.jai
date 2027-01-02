@@ -215,11 +215,24 @@ view_occupied :: (argument: Argument) {
     view_tags(step);
 }
 
+// The tags an action was given: argument.i, or the one called argument.command.
+tag_argument :: (argument: Argument) -> u32, bool {
+    if !argument.command  return cast(u32) argument.i, true;
+    output := server.selected_output;
+    tag    := tag_by_name(*config, ifx output then to_string(output.wlr.name) else "", argument.command);
+    if !tag {
+        log("No tag is called \"%\".", argument.command);
+        return 0, false;
+    }
+    return cast(u32) 1 << cast(u32) (tag - 1), true;
+}
+
 view_tags :: (argument: Argument) {
     output := server.selected_output;
     if !output  return;
     // 0 goes back to the previous tags.
-    raw  := cast(u32) argument.i;
+    raw, ok := tag_argument(argument);
+    if !ok  return;
     mask := active_tag_mask();
     tags := ifx raw then raw & mask else output.previous_tags & mask;
     if !tags || tags == output.tags  return;
@@ -230,8 +243,9 @@ view_tags :: (argument: Argument) {
 
 toggle_view_tags :: (argument: Argument) {
     output := server.selected_output;
-    if !output  return;
-    tags := output.tags ^ (cast(u32) argument.i & active_tag_mask());
+    given, ok := tag_argument(argument);
+    if !output || !ok  return;
+    tags := output.tags ^ (given & active_tag_mask());
     if !tags || tags == output.tags  return;
     output.tags = tags;
     refresh(output);
@@ -239,8 +253,9 @@ toggle_view_tags :: (argument: Argument) {
 
 tag_focused :: (argument: Argument) {
     view := focused_view();
-    if !view  return;
-    tags := cast(u32) argument.i & active_tag_mask();
+    given, ok := tag_argument(argument);
+    if !view || !ok  return;
+    tags := given & active_tag_mask();
     if !tags  return;
     view.tags = tags;
     refresh(view.output);
@@ -248,8 +263,9 @@ tag_focused :: (argument: Argument) {
 
 toggle_focused_tag :: (argument: Argument) {
     view := focused_view();
-    if !view  return;
-    tags := view.tags ^ (cast(u32) argument.i & active_tag_mask());
+    given, ok := tag_argument(argument);
+    if !view || !ok  return;
+    tags := view.tags ^ (given & active_tag_mask());
     if !tags || tags == view.tags  return;
     view.tags = tags;
     refresh(view.output);

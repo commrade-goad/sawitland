@@ -249,6 +249,7 @@ The complete set of query keys is defined in `src/ipc_query.jai`.
 | `:input` | `:type` or `:name` | keyboards, pointers, touchscreens, tablets |
 | `:window` | `:app-id`, `:title` | windows, from when they open |
 | `:animation` | `:on` | what is animated, and how |
+| `:tag` | `:id`, `:output` | tag names |
 
 Omitting a selector applies to all items of that kind. Selector rules merge key-by-key, and narrower selectors win: all → `:type` → `:name`. Invalid keys or values error without changing state. Booleans take `t` or `nil`; for `:output`, `:input`, and `:window`, setting other keys to `nil` removes that selector's override.
 
@@ -398,6 +399,21 @@ Off by default. `(set :animation :enabled t)` turns everything on; `:on` narrows
 | `scale` | 0.1 to 2 | 0.9 | open and close, with `"zoom"` |
 
 Setting a key other than `enabled` to `nil` takes it back. Mouse move and resize, and the lock screen, are never animated; layer-shell surfaces are not animated yet.
+
+### `:tag`
+
+Tags can be named. Every output has its own tags, so a name given without `:output` goes for that tag on all of them.
+
+```lisp
+(set :tag :id 1 :name "web")
+(set :tag :id 1 :output "HDMI-A-1" :name "mail")  ; another name on that output
+(set :tag :id 1 :name nil)                        ; back to the number
+
+(get :tag :id 1 :name)                            ; "web"
+(rules :tag)
+```
+
+A name works where a tag's number does: `(view "web")`, `'view "web"` in a binding, `:tag "web"` in a window rule, and `(views "web")`. `(tags)` entries have a `:name`, and bars using ext-workspace show it. A name shared by several tags means the lowest.
 
 ## Computer Use
 

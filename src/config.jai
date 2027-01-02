@@ -88,6 +88,30 @@ Output_Rule :: struct {
     value: Output_Settings;
 }
 
+// One (set :tag ...).
+Tag_Name :: struct {
+    tag:    int;
+    output: string;  // "" for every output; one for an output wins over it there.
+    name:   string;
+}
+
+// "" if the tag was given no name.
+tag_name :: (c: *Config, output: string, tag: int) -> string {
+    result: string;
+    for c.tag_names {
+        if it.tag != tag  continue;
+        if output && it.output == output  return it.name;
+        if !it.output  result = it.name;
+    }
+    return result;
+}
+
+// The lowest tag going by `name` on that output, 0 if none does.
+tag_by_name :: (c: *Config, output: string, name: string) -> int {
+    for 1..MAX_TAGS  if tag_name(c, output, it) == name  return it;
+    return 0;
+}
+
 Config :: struct {
     mod: u32 = ALT;
     number_keys := true;  // The built in tag bindings on 1 to 9.
@@ -116,6 +140,7 @@ Config :: struct {
 
     execs:         [..] Exec;
     windows:       [..] Window_Rule;
+    tag_names:     [..] Tag_Name;
     animation:     [6]  Animation_Rule;  // By Animation_Event.
     outputs:       [..] Output_Rule;
     keys:          [..] Key_Binding;
@@ -188,6 +213,7 @@ destroy_config :: (c: *Config) {
     array_reset(*c.strings);
     array_reset(*c.execs);
     array_reset(*c.windows);
+    array_reset(*c.tag_names);
     array_reset(*c.outputs);
     array_reset(*c.keys);
     array_reset(*c.locked_keys);

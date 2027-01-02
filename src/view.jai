@@ -11,7 +11,15 @@ Window_Rule :: struct {
     border_width: s32;
     animate:      bool;
     open_style:   Animation_Style;
+    // Those of `tag` given by name, looked up when a window opens.
+    tag_names:      [MAX_RULE_TAG_NAMES] string;
+    tag_name_count: int;
 }
+
+// NOTE: This is used only for the rule args so you can only define
+//       up to MAX_RULE_TAG_NAMES on single set rule call on JLisp.
+//       This is arbitary and can be refactored to use dynarray.
+MAX_RULE_TAG_NAMES :: 8;
 
 // In the order of WINDOW_KEYS.
 Window_Keys :: enum_flags u32 { FLOATING; STICKY; TAG; OUTPUT; BORDER_WIDTH; INHIBIT_IDLE; ANIMATE; OPEN_STYLE; }
@@ -229,7 +237,11 @@ window_settings :: (view: *View) -> Window_Rule {
         result.given |= it.given;
         if it.given & .FLOATING      result.floating     = it.floating;
         if it.given & .STICKY        result.sticky       = it.sticky;
-        if it.given & .TAG           result.tags         = it.tags;
+        if it.given & .TAG {
+            result.tags           = it.tags;
+            result.tag_names      = it.tag_names;
+            result.tag_name_count = it.tag_name_count;
+        }
         if it.given & .OUTPUT        result.output       = it.output;
         if it.given & .BORDER_WIDTH  result.border_width = it.border_width;
         if it.given & .INHIBIT_IDLE  result.inhibit_idle = it.inhibit_idle;
@@ -246,7 +258,15 @@ apply_rules :: (view: *View) {
     view.sticky   ||= rule.sticky;
     output := rule_output(rule);
     if output       view_set_output(view, output);
-    if rule.tags && rule.given & .TAG  view.tags = rule.tags;
+    if rule.given & .TAG {
+        tags := rule.tags;
+        name := ifx view.output then to_string(view.output.wlr.name) else "";
+        for 0..rule.tag_name_count - 1 {
+            tag := tag_by_name(*config, name, rule.tag_names[it]);
+            if tag  tags |= cast(u32) 1 << cast(u32) (tag - 1);
+        }
+        if tags  view.tags = tags;
+    }
 }
 
 // Null if the rule names none, or one that cannot hold windows.
