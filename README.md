@@ -29,6 +29,7 @@ A tiling Wayland compositor written in Jai using wlroots, configured in JL (a sm
 * Monitors: scale, transform, custom modes, mirroring, VRR, HDR, ICC, tearing, power control, and `wlr-output-management` tools such as `wlr-randr` or `kanshi`
 * Screen and window capture (`wlr-screencopy`, `ext-image-copy-capture`, dmabuf export)
 * `ext-workspace` and foreign toplevel protocols for bars and taskbars
+* Optional animations for opening, closing, moving, resizing and tag switching
 * A live IPC that speaks the same Lisp as the config
 
 ## Build & Install
@@ -247,6 +248,7 @@ The complete set of query keys is defined in `src/ipc_query.jai`.
 | `:output` | `:name` | monitors |
 | `:input` | `:type` or `:name` | keyboards, pointers, touchscreens, tablets |
 | `:window` | `:app-id`, `:title` | windows, from when they open |
+| `:animation` | `:on` | what is animated, and how |
 
 Omitting a selector applies to all items of that kind. Selector rules merge key-by-key, and narrower selectors win: all → `:type` → `:name`. Invalid keys or values error without changing state. Booleans take `t` or `nil`; for `:output`, `:input`, and `:window`, setting other keys to `nil` removes that selector's override.
 
@@ -363,8 +365,39 @@ Colors are `0xRRGGBBAA`; `set` also accepts `"RRGGBB"` and `"#RRGGBBAA"`.
 | `output` | output name |  |
 | `border-width` | 0 to 100 | dialogs included |
 | `inhibit-idle` | `"none"` `"open"` `"visible"` `"focus"` `"fullscreen"` | app inhibitors still work |
+| `animate` | `t` `nil` | `nil`: this window is never animated |
+| `open-style` | `"zoom"` `"fade"` `"slide"` | instead of the `:animation` one |
 
 `inhibit-idle` suppresses the idle timer while the window exists (`"open"`), is on screen (`"visible"`), is focused (`"focus"`), or is fullscreen and on screen (`"fullscreen"`).
+
+### `:animation`
+
+Off by default. `(set :animation :enabled t)` turns everything on; `:on` narrows a setting to one event.
+
+```lisp
+(set :animation :enabled t :duration 180 :curve "ease-out")
+(set :animation :on "close" :style "fade" :duration 120)
+(set :animation :on "resize" :enabled nil)
+(get :animation :on "close" :style)    ; "fade"
+(rules :animation)                     ; what was set
+```
+
+| `:on` | What moves |
+| --- | --- |
+| `"open"` `"close"` | the window appearing or going away |
+| `"move"` | a window changing place |
+| `"resize"` | a window changing size, its contents stretched on the way |
+| `"tags"` | windows leaving and arriving on a tag switch |
+
+| Key | Takes | Default | Notes |
+| --- | --- | --- | --- |
+| `enabled` | `t` `nil` | `nil` | an event can only opt out of the global switch |
+| `duration` | 0 to 2000 ms | 180 |  |
+| `curve` | `"linear"` `"ease-in"` `"ease-out"` `"ease-in-out"` `"overshoot"`, `[x1 y1 x2 y2]` | `"ease-out"` | cubic bezier; x in 0 to 1, y in -2 to 3 |
+| `style` | `"zoom"` `"fade"` `"slide"`; for `"tags"` `"slide"` `"slide-vertical"` `"fade"` | `"zoom"`, tags `"slide"` | open, close and tags only |
+| `scale` | 0.1 to 2 | 0.9 | open and close, with `"zoom"` |
+
+Setting a key other than `enabled` to `nil` takes it back. Mouse move and resize, and the lock screen, are never animated; layer-shell surfaces are not animated yet.
 
 ## Computer Use
 
@@ -379,7 +412,7 @@ It is lightly tested. See `src/computer_use.jai` for the commands.
 
 ## FAQ
 
-* **Blur / rounded corners / animations?** Ya ndak tahu, kok tanya saya. But fr no.... its too complicated.
+* **Blur / rounded corners?** Ya ndak tahu, kok tanya saya. But fr no.... its too complicated.
 
 ## Acknowledgements
 

@@ -254,7 +254,7 @@ pointer_refocus :: () {
 }
 
 hit_test :: (x: float64, y: float64, sx: *float64, sy: *float64) -> *wlr_surface, *Owner {
-    node := wlr_scene_node_at(*server.scene.tree.node, x, y, sx, sy);
+    node := wlr_scene_node_at(input_root(), x, y, sx, sy);
     if !node  return null, null;
 
     surface: *wlr_surface;
@@ -265,7 +265,9 @@ hit_test :: (x: float64, y: float64, sx: *float64, sy: *float64) -> *wlr_surface
 
     tree := node.parent;
     while tree && !tree.node.data  tree = tree.node.parent;
-    return surface, ifx tree then cast(*Owner) tree.node.data else null;
+    owner := ifx tree then cast(*Owner) tree.node.data else null;
+    if owner && owner.kind == .VIEW && window_leaving(cast(*View) owner)  return null, null;
+    return surface, owner;
 }
 
 on_button :: (_: *Server, data: *void) {

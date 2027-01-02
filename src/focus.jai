@@ -100,6 +100,8 @@ set_border_color :: (view: *View, focused: bool) {
     color := config.border_normal;
     if focused           color = config.border_focused;
     else if view.urgent  color = config.border_urgent;
+
+    view.border_color = color;
     for view.borders  wlr_scene_rect_set_color(it, *color);
 }
 

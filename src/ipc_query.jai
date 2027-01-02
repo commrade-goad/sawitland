@@ -26,22 +26,23 @@ query_define :: (jl: *Jl) {
 // one key. Colors are 0xRRGGBBAA numbers.
 native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if jl_is_nil(args) {
-        jl_fail(jl, "get takes :wm, :output, :input or :window first");
+        jl_fail(jl, "get takes :wm, :output, :input, :window or :animation first");
         return jl_nil(jl);
     }
     kind := jl_to_key(jl, jl_next_arg(jl, *args));
 
-    SELECTORS := string.["name", "type", "app-id", "title"];
+    SELECTORS := string.["name", "type", "app-id", "title", "on"];
     allowed: [] string;
     if kind == {
         case "wm";
         case "output";  allowed = .["name"];
         case "input";   allowed = .["type", "name"];
         case "window";  allowed = .["app-id", "title"];
-        case;           jl_fail(jl, "get takes :wm, :output, :input or :window first, not :%", kind);
+        case "animation";  allowed = .["on"];
+        case;           jl_fail(jl, "get takes :wm, :output, :input, :window or :animation first, not :%", kind);
     }
 
-    name, type, app_id, title, key: string;
+    name, type, app_id, title, on, key: string;
     while !jl_is_nil(args) && !jl.failed {
         word := jl_to_key(jl, jl_next_arg(jl, *args));
         if jl.failed  break;
@@ -57,10 +58,12 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
             case "type";    type   = value;
             case "app-id";  app_id = value;
             case "title";   title  = value;
+            case "on";      on     = value;
         }
     }
     if type && !array_find(INPUT_TYPES, type)  jl_fail(jl, "no input :type \"%\", there are %", type, INPUT_TYPES);
     if type && name  jl_fail(jl, "select an input by :type or by :name, not both");
+    if on && !array_find(ANIMATION_EVENTS, on)  jl_fail(jl, "no animation :on \"%\", there are %", on, ANIMATION_EVENTS);
     if jl.failed  return jl_nil(jl);
 
     p := plist(jl);
@@ -96,8 +99,20 @@ native_get :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
                 if it.given & .OUTPUT        rule.output       = it.output;
                 if it.given & .BORDER_WIDTH  rule.border_width = it.border_width;
                 if it.given & .INHIBIT_IDLE  rule.inhibit_idle = it.inhibit_idle;
+                if it.given & .ANIMATE       rule.animate      = it.animate;
+                if it.given & .OPEN_STYLE    rule.open_style   = it.open_style;
             }
             for WINDOW_KEYS  put(*p, it, window_value(jl, rule, it));
+        case "animation";
+            event := Animation_Event.DEFAULTS;
+            known, index := array_find(ANIMATION_EVENTS, on);
+            if known  event = cast(Animation_Event) (index + 1);
+            settings := animation_settings(*config, event);
+            for ANIMATION_KEYS {
+                if it == "style" && event != .OPEN && event != .CLOSE && event != .TAGS  continue;
+                if it == "scale" && event != .OPEN && event != .CLOSE  continue;
+                put(*p, it, animation_value(jl, settings, it));
+            }
     }
 
     result := finish(*p);
@@ -174,6 +189,27 @@ window_value :: (jl: *Jl, rule: Window_Rule, key: string) -> *Jl_Object {
         case "output";        return jl_string(jl, rule.output);
         case "border-width";  return jl_number(jl, xx rule.border_width);
         case "inhibit-idle";  return jl_string(jl, name_of(INHIBIT_IDLE, xx rule.inhibit_idle));
+        case "animate";       return jl_bool(jl, rule.animate);
+        case "open-style";    return jl_string(jl, name_of(ANIMATION_STYLES, xx rule.open_style));
+    }
+    return jl_nil(jl);
+}
+
+animation_value :: (jl: *Jl, rule: Animation_Rule, key: string) -> *Jl_Object {
+    if key == {
+        case "enabled";   return jl_bool(jl, rule.enabled);
+        case "duration";  return jl_number(jl, xx rule.duration);
+        case "style";     return jl_string(jl, name_of(ANIMATION_STYLES, xx rule.style));
+        case "scale";     return real(jl, rule.scale);
+        case "curve";
+            for CURVE_POINTS {
+                if it[0] == rule.curve[0] && it[1] == rule.curve[1] && it[2] == rule.curve[2] && it[3] == rule.curve[3] {
+                    return jl_string(jl, ANIMATION_CURVES[it_index]);
+                }
+            }
+            list := jl_nil(jl);
+            for < rule.curve  list = jl_cons(jl, real(jl, it), list);
+            return list;
     }
     return jl_nil(jl);
 }
@@ -864,12 +900,24 @@ native_gestures :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
 native_rules :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     only: string;
     if !jl_is_nil(args)  only = jl_to_key(jl, jl_next_arg(jl, *args));
-    if !jl.failed && only && only != "output" && only != "input" && only != "window" {
-        jl_fail(jl, "rules takes :output, :input or :window");
+    if !jl.failed && only && only != "output" && only != "input" && only != "window" && only != "animation" {
+        jl_fail(jl, "rules takes :output, :input, :window or :animation");
     }
     result := jl_nil(jl);
     if jl.failed  return result;
 
+    if !only || only == "animation" {
+        for < rule, index: config.animation {
+            if !rule.given  continue;
+            p := plist(jl);
+            put(*p, "kind", jl_symbol(jl, ":animation"));
+            if index  put(*p, "on", jl_string(jl, ANIMATION_EVENTS[index - 1]));
+            for key, bit: ANIMATION_KEYS  if rule.given & cast(Animation_Given) (cast(u32) 1 << cast(u32) bit) {
+                put(*p, key, animation_value(jl, rule, key));
+            }
+            result = jl_cons(jl, finish(*p), result);
+        }
+    }
     if !only || only == "window" {
         for < config.windows {
             p := plist(jl);

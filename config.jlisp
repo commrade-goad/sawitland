@@ -1,8 +1,8 @@
 ; -*- mode: scheme -*-
 
 ; sawitland config. Copy to ~/.config/sawitland/config.jlisp; saving applies it.
-; Settings are at their defaults and the bindings are the built in ones, except that Mod is
-; "super" instead of "alt" and the launcher is wmenu-run instead of tmenu_runner.
+; Settings are at their defaults and the bindings are the built in ones, except that the
+; launcher is wmenu-run instead of tmenu_runner.
 ; What is commented out is an example to turn on.
 ;
 ; JL in short: (= name value) assigns, t is true, nil is false, (is a b) compares,
@@ -32,8 +32,8 @@ systemctl --user restart xdg-desktop-portal
 ; (exec-once ::swaybg -i ~/wall.png::)
 ; (exec ::notify-send sawitland 'config loaded'::)
 
-;; Settings are (set KIND selector :key value ...). The kinds are :wm, :output, :input and
-;; :window. Leaving the selector out means all of that kind.
+;; Settings are (set KIND selector :key value ...). The kinds are :wm, :output, :input,
+;; :window and :animation. Leaving the selector out means all of that kind.
 
 ;; Look
 (set :wm
@@ -60,6 +60,20 @@ systemctl --user restart xdg-desktop-portal
   :allow-tearing t)               ; only for a fullscreen window that asks
 
 ;; Read a setting back with (get :wm :gap), also from mandor-jaluk.
+
+;; Animations, off unless :enabled. Without :on a setting goes for every event.
+;;   :duration  milliseconds, 0 to 2000
+;;   :curve     "linear" "ease-in" "ease-out" "ease-in-out" "overshoot", or a bezier [x1 y1 x2 y2]
+;;   :on        "open" "close" "move" "resize" "tags"
+;;   :style     open and close: "zoom" "fade" "slide"; tags: "slide" "slide-vertical" "fade"
+;;   :scale     the size "zoom" starts from (open) or ends at (close)
+(set :animation :enabled nil :duration 180 :curve "ease-out")
+; (set :animation :on "open"   :style "zoom" :scale 0.9)
+; (set :animation :on "close"  :style "fade" :duration 120)
+; (set :animation :on "move"   :duration 150)
+; (set :animation :on "resize" :curve [0.2 0 0 1])
+; (set :animation :on "tags"   :style "slide" :duration 220)
+; (set :animation :on "resize" :enabled nil)   ; one event off
 
 ;; Input. Select with :type "keyboard" "touchpad" "mouse" "tablet" "touch", or with :name
 ;; for one device's name or identifier from (inputs). A device ignores what it cannot do.
@@ -225,11 +239,14 @@ systemctl --user restart xdg-desktop-portal
 ;;   :output "HDMI-A-1"
 ;;   :inhibit-idle "open" "visible" "focus" "fullscreen" or "none"
 ;;   :border-width in pixels, instead of the :wm one; dialogs get this one too
+;;   :animate nil  :open-style "fade"
 (set :window :app-id "Gimp" :floating t)
 ; (set :window :app-id "firefox" :tag 9)
 ; (set :window :title "Picture-in-Picture" :floating t :sticky t)
 ; (set :window :app-id "mpv" :output "HDMI-A-1" :tag [2 3] :border-width 0)
 ; (set :window :inhibit-idle "fullscreen")
+; (set :window :app-id "mpv" :animate nil)
+; (set :window :app-id "rofi" :open-style "fade")
 
 ;; Outputs, selected by :name, the whole name as (outputs) shows it. What is set without
 ;; :name goes for all of them.

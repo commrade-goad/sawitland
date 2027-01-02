@@ -67,33 +67,34 @@ TOOL_MODES := Named.[.{"absolute", cast(int) Tool_Mode.ABSOLUTE}, .{"relative", 
 INPUT_TYPES := string.["keyboard", "touchpad", "mouse", "tablet", "touch"];
 
 // The keys (set KIND ...) takes, in the order `get` and `rules` give them.
-WM_KEYS := string.["mod", "border-width", "gap", "snap", "sloppy-focus", "focus-on-activation",
-    "allow-tearing", "tag-count", "master-factor", "master-count", "root-color", "border-normal",
-    "border-focused", "border-urgent", "fullscreen-color", "locked-color", "cursor-size", "cursor-theme"];
-OUTPUT_KEYS := string.["enabled", "scale", "position", "transform", "flipped", "mode", "custom-mode",
-    "modeline", "adaptive-sync", "hdr", "icc", "subpixel", "scale-filter", "mirror", "layout",
-    "master-factor", "master-count"];
-KEYBOARD_KEYS := string.["xkb-rules", "xkb-model", "xkb-layout", "xkb-variant", "xkb-options",
-    "repeat-rate", "repeat-delay"];
-POINTER_KEYS := string.["tap-to-click", "tap-and-drag", "drag-lock", "tap-button-map", "natural-scroll",
-    "disable-while-typing", "left-handed", "middle-emulation", "scroll-method", "click-method",
-    "send-events", "accel-profile", "accel-speed", "scroll-factor"];
-SURFACE_KEYS := string.["map-to-output", "map-to-region", "calibration-matrix", "map-from-region", "tool-mode"];
-TABLET_KEYS  := string.["map-from-region", "tool-mode"];
-WINDOW_KEYS  := string.["floating", "sticky", "tag", "output", "border-width", "inhibit-idle"];
+WM_KEYS        := string.["mod", "border-width", "gap", "snap", "sloppy-focus", "focus-on-activation",
+                          "allow-tearing", "tag-count", "master-factor", "master-count", "root-color", "border-normal",
+                          "border-focused", "border-urgent", "fullscreen-color", "locked-color", "cursor-size", "cursor-theme"];
+OUTPUT_KEYS    := string.["enabled", "scale", "position", "transform", "flipped", "mode", "custom-mode",
+                          "modeline", "adaptive-sync", "hdr", "icc", "subpixel", "scale-filter", "mirror", "layout",
+                          "master-factor", "master-count"];
+KEYBOARD_KEYS  := string.["xkb-rules", "xkb-model", "xkb-layout", "xkb-variant", "xkb-options",
+                          "repeat-rate", "repeat-delay"];
+POINTER_KEYS   := string.["tap-to-click", "tap-and-drag", "drag-lock", "tap-button-map", "natural-scroll",
+                          "disable-while-typing", "left-handed", "middle-emulation", "scroll-method", "click-method",
+                          "send-events", "accel-profile", "accel-speed", "scroll-factor"];
+SURFACE_KEYS   := string.["map-to-output", "map-to-region", "calibration-matrix", "map-from-region", "tool-mode"];
+TABLET_KEYS    := string.["map-from-region", "tool-mode"];
+WINDOW_KEYS    := string.["floating", "sticky", "tag", "output", "border-width", "inhibit-idle", "animate", "open-style"];
+ANIMATION_KEYS := string.["enabled", "duration", "curve", "style", "scale"];
 
 // For these nil means no. For any other output, input or window key it takes back what was set.
-BOOLEAN_KEYS := string.["enabled", "flipped", "custom-mode", "adaptive-sync", "hdr", "tap-to-click",
-    "tap-and-drag", "drag-lock", "natural-scroll", "disable-while-typing", "left-handed",
-    "middle-emulation", "floating", "sticky"];
+BOOLEAN_KEYS := string.["animate", "enabled", "flipped", "custom-mode", "adaptive-sync", "hdr", "tap-to-click",
+                        "tap-and-drag", "drag-lock", "natural-scroll", "disable-while-typing", "left-handed",
+                        "middle-emulation", "floating", "sticky"];
 
 // Whether a selector with this :type, or "" for none, may be told `key`.
 input_key_applies :: (type: string, key: string) -> bool {
-    if !type  return true;
+    if !type                           return true;
     if array_find(KEYBOARD_KEYS, key)  return type == "keyboard";
     if array_find(POINTER_KEYS, key)   return type == "touchpad" || type == "mouse";
     if array_find(TABLET_KEYS, key)    return type == "tablet";
-    return type != "keyboard";
+    return                             type != "keyboard";
 }
 
 POWER_STATES := Named.[.{"off", cast(int) Power.OFF}, .{"on", cast(int) Power.ON},
@@ -304,12 +305,12 @@ add_exec :: (jl: *Jl, args: *Jl_Object, data: *void, once: bool) {
 native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     c := (cast(*Loader) data).config;
     if jl_is_nil(args) {
-        jl_fail(jl, "set takes :wm, :output, :input or :window first");
+        jl_fail(jl, "set takes :wm, :output, :input, :window or :animation first");
         return jl_nil(jl);
     }
     kind := jl_to_key(jl, jl_next_arg(jl, *args));
-    if !jl.failed && kind != "wm" && kind != "output" && kind != "input" && kind != "window" {
-        jl_fail(jl, "set takes :wm, :output, :input or :window first, not :%", kind);
+    if !jl.failed && kind != "wm" && kind != "output" && kind != "input" && kind != "window" && kind != "animation" {
+        jl_fail(jl, "set takes :wm, :output, :input, :window or :animation first, not :%", kind);
     }
 
     pairs: [..] Pair;
@@ -322,10 +323,11 @@ native_set :: (jl: *Jl, args: *Jl_Object, data: *void) -> *Jl_Object {
     if jl.failed  return jl_nil(jl);
 
     if kind == {
-        case "wm";      for pairs  set_wm(jl, c, it.key, it.value);
-        case "output";  set_output(jl, c, pairs);
-        case "input";   set_input(jl, c, pairs);
-        case "window";  set_window(jl, c, pairs);
+        case "wm";        for pairs  set_wm(jl, c, it.key, it.value);
+        case "output";    set_output(jl, c, pairs);
+        case "input";     set_input(jl, c, pairs);
+        case "window";    set_window(jl, c, pairs);
+        case "animation"; set_animation(jl, c, pairs);
     }
     return jl_nil(jl);
 }
@@ -557,6 +559,8 @@ set_window :: (jl: *Jl, c: *Config, pairs: [] Pair) {
             case "output";    rule.output   = keep(c, jl_to_string(jl, value));
             case "border-width";  rule.border_width = xx number(jl, value, 0, 100);
             case "inhibit-idle";  rule.inhibit_idle = xx choice(jl, value, INHIBIT_IDLE);
+            case "animate";       rule.animate      = !jl_is_nil(value);
+            case "open-style";    rule.open_style   = animation_style(jl, value, .OPEN);
         }
     }
     if jl.failed  return;
@@ -568,6 +572,93 @@ set_window :: (jl: *Jl, c: *Config, pairs: [] Pair) {
     if index >= 0              c.windows[index] = rule;
     else if !app_id && !title  array_insert_at(*c.windows, rule, 0);
     else                       array_add(*c.windows, rule);
+}
+
+set_animation :: (jl: *Jl, c: *Config, pairs: [] Pair) {
+    on := selector(jl, pairs, "on");
+    if jl.failed  return;
+    event := Animation_Event.DEFAULTS;
+    if on {
+        known, index := array_find(ANIMATION_EVENTS, on);
+        if !known {
+            jl_fail(jl, "no animation :on \"%\", there are %", on, ANIMATION_EVENTS);
+            return;
+        }
+        event = cast(Animation_Event) (index + 1);
+    }
+
+    rule := c.animation[cast(int) event];
+    settings := 0;
+    for pairs {
+        if jl.failed  return;
+        if it.key == "on"  continue;
+        settings += 1;
+        known, index := array_find(ANIMATION_KEYS, it.key);
+        if !known {
+            jl_fail(jl, "unknown :animation setting :%", it.key);
+            return;
+        }
+        if it.key == "style" && event != .OPEN && event != .CLOSE && event != .TAGS {
+            jl_fail(jl, ":style goes with :on \"open\", \"close\" or \"tags\"");
+            return;
+        }
+        if it.key == "scale" && event != .OPEN && event != .CLOSE {
+            jl_fail(jl, ":scale goes with :on \"open\" or \"close\"");
+            return;
+        }
+
+        bit := cast(Animation_Given) (cast(u32) 1 << cast(u32) index);
+        value := it.value;
+        if jl_is_nil(value) && it.key != "enabled" {
+            rule.given &= ~bit;
+            continue;
+        }
+        rule.given |= bit;
+        if it.key == {
+            case "enabled";   rule.enabled  = !jl_is_nil(value);
+            case "duration";  rule.duration = xx number(jl, value, 0, 2000);
+            case "curve";     rule.curve    = animation_curve(jl, value);
+            case "style";     rule.style    = animation_style(jl, value, event);
+            case "scale";     rule.scale    = xx number(jl, value, 0.1, 2);
+        }
+    }
+    if !settings  jl_fail(jl, "nothing to set");
+    if !jl.failed  c.animation[cast(int) event] = rule;
+}
+
+animation_style :: (jl: *Jl, value: *Jl_Object, event: Animation_Event) -> Animation_Style {
+    style := cast(Animation_Style) choice(jl, value, ANIMATION_STYLES);
+    if jl.failed  return style;
+    fits := ifx event == .TAGS then style != .ZOOM else style != .SLIDE_VERTICAL;
+    if !fits  jl_fail(jl, "that :style does not go with :on \"%\"", ANIMATION_EVENTS[cast(int) event - 1]);
+    return style;
+}
+
+// A name, or the two control points of a cubic bezier.
+animation_curve :: (jl: *Jl, value: *Jl_Object) -> [4] float {
+    curve: [4] float;
+    if value.type != .PAIR {
+        name := jl_to_string(jl, value);
+        known, index := array_find(ANIMATION_CURVES, name);
+        if !known {
+            jl_fail(jl, ":curve is [x1 y1 x2 y2] or one of %", ANIMATION_CURVES);
+            return curve;
+        }
+        return CURVE_POINTS[index];
+    }
+    rest := value;
+    for * curve {
+        if jl_is_nil(rest) {
+            jl_fail(jl, ":curve takes four numbers");
+            return curve;
+        }
+        // The x of a control point is time, which cannot run backwards.
+        low, high: float64 = 0, 1;
+        if it_index & 1  low, high = -2, 3;
+        it.* = xx number(jl, jl_next_arg(jl, *rest), low, high);
+    }
+    if !jl_is_nil(rest)  jl_fail(jl, ":curve takes four numbers");
+    return curve;
 }
 
 // A tag, or a list of them.

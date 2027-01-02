@@ -50,12 +50,13 @@ Output :: struct {
     area:   Rect;  // Whole output, in layout coordinates.
     usable: Rect;  // What layer-shell exclusive zones leave over.
 
-    tags:    u32 = 1;
-    layout:  Layout;
-    previous_tags:   u32 = 1;
+    tags:            u32    = 1;
+    shown_tags:      u32;  // What the last transaction showed, to tell a tag switch.
+    layout:          Layout;
+    previous_tags:   u32    = 1;
     previous_layout: Layout = .FLOATING;
-    mfact:   float;
-    nmaster: int;
+    mfact:           float;
+    nmaster:         int;
 
     layer_surfaces:    [..] *Layer_Surface;
     lock_surface:      *wlr_session_lock_surface_v1;
@@ -282,6 +283,7 @@ set_output_power :: (output: *Output, on: bool) {
 }
 
 on_output_frame :: (output: *Output, _: *void) {
+    animations_step();
     if output.mirror.source {
         if output.mirror.needs_frame && output.wlr.enabled  mirror_repaint(output);
         reset_temporary_storage();
@@ -305,10 +307,14 @@ on_output_frame :: (output: *Output, _: *void) {
 output_wants_tearing :: (output: *Output) -> bool {
     for server.views {
         if it.output != output || !it.fullscreen || !view_visible(it, output)  continue;
-        hint := wlr_tearing_control_manager_v1_surface_hint_from_surface(server.tearing, view_surface(it));
-        if hint == xx wp_tearing_control_v1_presentation_hint.ASYNC  return true;
+        if view_asks_tearing(it)  return true;
     }
     return false;
+}
+
+view_asks_tearing :: (view: *View) -> bool {
+    hint := wlr_tearing_control_manager_v1_surface_hint_from_surface(server.tearing, view_surface(view));
+    return hint == xx wp_tearing_control_v1_presentation_hint.ASYNC;
 }
 
 commit_tearing :: (output: *Output) {

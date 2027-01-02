@@ -9,10 +9,12 @@ Window_Rule :: struct {
     output:   string;
     inhibit_idle: Inhibit_Idle;
     border_width: s32;
+    animate:      bool;
+    open_style:   Animation_Style;
 }
 
 // In the order of WINDOW_KEYS.
-Window_Keys :: enum_flags u32 { FLOATING; STICKY; TAG; OUTPUT; BORDER_WIDTH; INHIBIT_IDLE; }
+Window_Keys :: enum_flags u32 { FLOATING; STICKY; TAG; OUTPUT; BORDER_WIDTH; INHIBIT_IDLE; ANIMATE; OPEN_STYLE; }
 
 // sway's inhibit_idle. UNSET leaves what an earlier rule said.
 Inhibit_Idle :: enum { UNSET; NONE; OPEN; VISIBLE; FOCUS; FULLSCREEN; }
@@ -31,22 +33,24 @@ View :: struct {
     unmanaged:  bool;                   // An X11 menu or tooltip: not tiled, not in server.views.
     decoration: *wlr_xdg_toplevel_decoration_v1;
 
-    tree:    *wlr_scene_tree;  // Borders plus surface.
-    surface: *wlr_scene_tree;  // The xdg surface and its popups.
-    borders: [4] *wlr_scene_rect;
+    tree:         *wlr_scene_tree;  // Borders plus surface.
+    surface:      *wlr_scene_tree;  // The xdg surface and its popups.
+    borders:      [4] *wlr_scene_rect;
+    border_color: [4] float;
 
-    output: *Output;
-    tags:   u32;
-    rect:   Rect;  // Outer rectangle, borders included.
+    output:        *Output;
+    tags:          u32;
+    rect:          Rect;  // Outer rectangle, borders included.
     floating_rect: Rect;
 
     mapped, floating, fullscreen: bool;
-    urgent:  bool;
-    sticky:  bool;
+    urgent:                       bool;
+    sticky:                       bool;
+
     inhibit_idle: Inhibit_Idle;  // From the rules; the client's own inhibitors are apart.
     border_width: s32 = -1;      // From the rules, -1 takes the setting.
-    foreign: *wlr_ext_foreign_toplevel_handle_v1;
-    taskbar: *Taskbar_Handle;
+    foreign:      *wlr_ext_foreign_toplevel_handle_v1;
+    taskbar:      *Taskbar_Handle;
 
     // A scene holding only this window, for sharing it on its own.
     capture_scene:   *wlr_scene;
@@ -58,14 +62,16 @@ View :: struct {
     resize_serial: u32;              // Nonzero while waiting for a buffer with the new size.
     late_serial:   u32;              // One that was not waited for and may still be in flight.
     snapshot:      *wlr_scene_node;  // The old contents, shown in place of `surface`.
+    on_screen:     bool;             // Whether the last transaction showed it.
+    motion:        Motion;           // See animation.jai.
 
-    map, unmap, commit, destroy: Listener;
+    map, unmap, commit, destroy:                                        Listener;
     request_move, request_resize, request_maximize, request_fullscreen: Listener;
-    decoration_mode, decoration_destroy: Listener;
-    set_title, set_app_id: Listener;
+    decoration_mode, decoration_destroy:                                Listener;
+    set_title, set_app_id:                                              Listener;
     // X11 only.
-    associate, dissociate, set_hints, set_geometry, request_activate, request_configure: Listener;
-    request_minimize, request_close, override_redirect: Listener;
+    associate, dissociate, set_hints, set_geometry, request_activate:      Listener;
+    request_configure, request_minimize, request_close, override_redirect: Listener;
 }
 
 on_new_toplevel :: (_: *Server, data: *void) {
@@ -75,13 +81,14 @@ on_new_toplevel :: (_: *Server, data: *void) {
     view.kind     = .VIEW;
     view.toplevel = toplevel;
 
-    view.tree    = wlr_scene_tree_create(server.layers[Scene_Layer.TILE]);
-    view.surface = wlr_scene_xdg_surface_create(view.tree, toplevel.base);
-    view.tree.node.data = view;
-    toplevel.base.data  = view.surface;  // Popups look up their parent tree here.
+    view.border_color        = config.border_normal;
+    view.tree                = wlr_scene_tree_create(server.layers[Scene_Layer.TILE]);
+    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *view.border_color);
+    view.surface             = wlr_scene_xdg_surface_create(view.tree, toplevel.base);
+    view.tree.node.data      = view;
+    toplevel.base.data       = view.surface;  // Popups look up their parent tree here.
 
-    color := config.border_normal;
-    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *color);
+
     wlr_scene_node_set_enabled(*view.tree.node, false);
 
     surface := toplevel.base.surface;
@@ -137,7 +144,7 @@ on_view_commit :: (view: *View, _: *void) {
         view.floating_rect.width  = view.rect.width;
         view.floating_rect.height = view.rect.height;
     }
-    view_apply(view);
+    view_apply(view, animate = !(is_floating(view) && !view.fullscreen));
 }
 
 on_view_map :: (view: *View, _: *void) {
@@ -226,6 +233,8 @@ window_settings :: (view: *View) -> Window_Rule {
         if it.given & .OUTPUT        result.output       = it.output;
         if it.given & .BORDER_WIDTH  result.border_width = it.border_width;
         if it.given & .INHIBIT_IDLE  result.inhibit_idle = it.inhibit_idle;
+        if it.given & .ANIMATE       result.animate      = it.animate;
+        if it.given & .OPEN_STYLE    result.open_style   = it.open_style;
     }
     return result;
 }
@@ -258,8 +267,13 @@ on_view_unmap :: (view: *View, _: *void) {
     taskbar_remove(view);
 
     // Keep showing the view until the others have redrawn into its space.
+    stop_animations(view);
     ghost := snapshot(*view.tree.node, view.tree.node.parent);
-    if ghost  array_add(*server.ghosts, ghost);
+    if ghost {
+        ghost.data = ifx can_animate(view) then cast(*void) view.output else null;
+        array_add(*server.ghosts, ghost);
+    }
+    view.on_screen = false;
     drop_snapshot(view);
     view.resize_serial = 0;
     view.late_serial   = 0;
@@ -452,7 +466,7 @@ view_set_rect :: (view: *View, rect: Rect) {
 }
 
 // Puts the layer, borders and clip on screen according to view.rect.
-view_apply :: (view: *View) {
+view_apply :: (view: *View, animate := true) {
     layer: Scene_Layer = .TILE;
     parent := view_parent(view);
     if view.fullscreen || (parent && parent.fullscreen)  layer = .FULLSCREEN;
@@ -460,11 +474,35 @@ view_apply :: (view: *View) {
     tree := server.layers[layer];
     if view.tree.node.parent != tree  wlr_scene_node_reparent(*view.tree.node, tree);
 
+    from := ifx view.motion.active then view.motion.shown else view.current;
     view.current = view.rect;
-    drop_snapshot(view);
+    old := view.snapshot;
+    if old {
+        view.snapshot = null;
+        wlr_scene_node_destroy(old);
+        wlr_scene_node_set_enabled(*view.surface.node, true);
+    }
 
+    if view.capture_surface {
+        clip := content_clip(view, view.rect, view_border(view));
+        wlr_scene_subsurface_tree_set_clip(*view.capture_surface.node, *clip);
+    }
+    animate_geometry(view, from, animate);
+}
+
+content_clip :: (view: *View, r: Rect, border: s32) -> wlr_box {
+    geometry := view_geometry(view);
+    clip: wlr_box;
+    clip.x      = geometry.x;
+    clip.y      = geometry.y;
+    clip.width  = max(r.width  - 2*border, 1);
+    clip.height = max(r.height - 2*border, 1);
+    return clip;
+}
+
+// Where the window is drawn, which during an animation is not yet view.rect.
+view_place :: (view: *View, r: Rect) {
     border := view_border(view);
-    r := view.rect;
 
     wlr_scene_node_set_position(*view.tree.node, r.x, r.y);
     wlr_scene_node_set_position(*view.surface.node, border, border);
@@ -481,14 +519,17 @@ view_apply :: (view: *View) {
         wlr_scene_rect_set_size(it, max(e.width, 0), max(e.height, 0));
     }
 
-    geometry := view_geometry(view);
-    clip: wlr_box;
-    clip.x      = geometry.x;
-    clip.y      = geometry.y;
-    clip.width  = r.width  - 2*border;
-    clip.height = r.height - 2*border;
-    wlr_scene_subsurface_tree_set_clip(*view.surface.node, *clip);
-    if view.capture_surface  wlr_scene_subsurface_tree_set_clip(*view.capture_surface.node, *clip);
+    clip := content_clip(view, r, border);
+    wlr_scene_subsurface_tree_set_clip(content_node(view), *clip);
+}
+
+// The window's own surfaces. Popups are beside them in `surface`, and clipping that would cut them too.
+content_node :: (view: *View) -> *wlr_scene_node {
+    if view.x11  return *view.surface.node;
+    // An xdg surface tree has its surface as the first child, and popups are added after it.
+    probe: wlr_scene_node = ---;
+    link_offset := cast(*u8) *probe.link - cast(*u8) *probe;
+    return cast(*wlr_scene_node) (cast(*u8) view.surface.children.next - link_offset);
 }
 
 view_set_fullscreen :: (view: *View, fullscreen: bool) {
@@ -572,20 +613,21 @@ set_server_side_decoration :: (view: *View) {
 
 // xdg views get their nodes when they are created; X11 ones only once they have a surface.
 x11_create_nodes :: (view: *View) {
-    view.unmanaged = view.x11.override_redirect;
-    layer: Scene_Layer = ifx view.unmanaged then Scene_Layer.UNMANAGED else .TILE;
-    view.tree    = wlr_scene_tree_create(server.layers[layer]);
-    view.surface = wlr_scene_subsurface_tree_create(view.tree, view.x11.surface);
-    view.tree.node.data = view;
+    view.unmanaged           = view.x11.override_redirect;
+    layer: Scene_Layer       = ifx view.unmanaged then Scene_Layer.UNMANAGED else .TILE;
+    view.border_color        = config.border_normal;
+    view.tree                = wlr_scene_tree_create(server.layers[layer]);
+    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *view.border_color);
+    view.surface             = wlr_scene_subsurface_tree_create(view.tree, view.x11.surface);
+    view.tree.node.data      = view;
 
     if view.unmanaged  return;
-    color := config.border_normal;
-    for * view.borders  it.* = wlr_scene_rect_create(view.tree, 0, 0, *color);
     wlr_scene_node_set_enabled(*view.tree.node, false);  // Until the first transaction.
 }
 
 destroy_nodes :: (view: *View) {
     if !view.tree  return;
+    stop_animations(view);
     wlr_scene_node_destroy(*view.tree.node);
     view.tree    = null;
     view.surface = null;

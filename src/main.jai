@@ -1,4 +1,4 @@
-VERSION :: "0.0.14";
+VERSION :: "0.0.15";
 
 main :: () {
     startup_command, config_file: string;
@@ -53,6 +53,7 @@ Posix :: #import "POSIX";
 #load "popup.jai";
 #load "focus.jai";
 #load "transaction.jai";
+#load "animation.jai";
 #load "keyboard.jai";
 #load "input.jai";
 #load "ime.jai";

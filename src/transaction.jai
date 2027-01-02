@@ -19,16 +19,26 @@ transaction_apply :: () {
     if server.transaction_timer  wl_event_source_timer_update(server.transaction_timer, 0);
     server.transaction_waiting = false;
 
-    for server.ghosts  wlr_scene_node_destroy(it);
+    for server.ghosts  animate_close(it, cast(*Output) it.data);
     server.ghosts.count = 0;
 
     for server.views {
         if it.resize_serial  it.late_serial = it.resize_serial;
         it.resize_serial = 0;
         if !it.output  continue;
-        wlr_scene_node_set_enabled(*it.tree.node, view_visible(it, it.output));
-        view_apply(it);
+
+        was, now := it.on_screen, view_visible(it, it.output);
+        switched := it.output.shown_tags && it.output.shown_tags != it.output.tags;
+        first    := !it.current.width;
+        if now && window_leaving(it)  stop_animations(it);
+        wlr_scene_node_set_enabled(*it.tree.node, now || window_leaving(it));
+        view_apply(it, animate = was && now);
+        if switched && was && !now        animate_tags(it, leaving = true);
+        else if now && first              animate_open(it);
+        else if switched && !was && now   animate_tags(it, leaving = false);
+        it.on_screen = now;
     }
+    for server.outputs  it.shown_tags = it.tags;
 
     // Hides whatever is underneath a fullscreen view that is transparent or too small.
     for output: server.outputs {

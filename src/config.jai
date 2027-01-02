@@ -116,6 +116,7 @@ Config :: struct {
 
     execs:         [..] Exec;
     windows:       [..] Window_Rule;
+    animation:     [6]  Animation_Rule;  // By Animation_Event.
     outputs:       [..] Output_Rule;
     keys:          [..] Key_Binding;
     locked_keys:   [..] Key_Binding;  // From bind-locked.
