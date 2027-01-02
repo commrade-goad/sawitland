@@ -200,21 +200,30 @@ add_to_layout :: (output: *Output) {
 
 // (set :output :enabled ...) changed.
 set_output_enabled :: (output: *Output, enabled: bool) {
-    cancel_power_off_timer(output);
-    output.asleep = false;
-    set_output_off(to_string(output.wlr.name), false);
     if enabled {
+        cancel_power_off_timer(output);
+        output.asleep = false;
+        set_output_off(to_string(output.wlr.name), false);
         output.rule_stale = true;  // Everything may have changed while it was off.
         if enable_output(output.wlr) && !wlr_output_layout_get(server.output_layout, output.wlr)  add_to_layout(output);
         return;
     }
-    if output.mirror.source  stop_mirroring(output, true);
-    if wlr_output_layout_get(server.output_layout, output.wlr)  disable_output(output);
+
     state: wlr_output_state;
     wlr_output_state_init(*state);
     wlr_output_state_set_enabled(*state, false);
-    wlr_output_commit_state(output.wlr, *state);
+    committed := wlr_output_commit_state(output.wlr, *state);
     wlr_output_state_finish(*state);
+    if !committed {
+        log_error("Could not disable output %.", to_string(output.wlr.name));
+        return;
+    }
+
+    cancel_power_off_timer(output);
+    output.asleep = false;
+    set_output_off(to_string(output.wlr.name), false);
+    if output.mirror.source  stop_mirroring(output, true);
+    if wlr_output_layout_get(server.output_layout, output.wlr)  disable_output(output);
     output_manager_update();
 }
 
@@ -346,6 +355,10 @@ on_output_destroy :: (output: *Output, _: *void) {
     }
     output.power_off_pending = false;
     unlisten(*output.frame, *output.request_state, *output.destroy);
+    if output.scene_output {
+        wlr_scene_output_destroy(output.scene_output);
+        output.scene_output = null;
+    }
     workspace_output_destroy(output); // from the ext-workspace-v1
     array_ordered_remove_by_value(*server.outputs, output);
 

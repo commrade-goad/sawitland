@@ -65,12 +65,14 @@ arrange_layer_surfaces :: (output: *Output) {
     usable := full;
 
     for exclusive: bool.[true, false] {
-        for output.layer_surfaces {
-            if !it.wlr.initialized  continue;
-            if (it.wlr.current.exclusive_zone > 0) != exclusive  continue;
+        for layer: zwlr_layer_shell_v1_layer.[.OVERLAY, .TOP, .BOTTOM, .BACKGROUND] {
+            for output.layer_surfaces {
+                if !it.wlr.initialized || it.wlr.current.layer != layer  continue;
+                if (it.wlr.current.exclusive_zone > 0) != exclusive      continue;
 
-            wlr_scene_layer_surface_v1_configure(it.scene, *full, *usable);
-            wlr_scene_node_set_position(*it.popups.node, it.scene.tree.node.x, it.scene.tree.node.y);
+                wlr_scene_layer_surface_v1_configure(it.scene, *full, *usable);
+                wlr_scene_node_set_position(*it.popups.node, it.scene.tree.node.x, it.scene.tree.node.y);
+            }
         }
     }
     output.usable = .{usable.x, usable.y, usable.width, usable.height};
@@ -103,7 +105,7 @@ on_layer_map :: (layer: *Layer_Surface, _: *void) {
     layer.mapped = true;
     current := layer.wlr.current;
     if current.keyboard_interactive == .EXCLUSIVE && cast(u32) current.layer >= cast(u32) zwlr_layer_shell_v1_layer.TOP {
-        focus_layer(layer);
+        if top_interactive_layer(layer.output) == layer  focus_layer(layer);
     }
     arrange_layer_surfaces(layer.output);
     arrange(layer.output);

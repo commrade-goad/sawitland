@@ -52,10 +52,12 @@ raise_view :: (view: *View) {
 
 top_interactive_layer :: (output: *Output) -> *Layer_Surface {
     if !output  return null;
-    // Check OVERLAY first, then TOP (and optionally BOTTOM/BACKGROUND for ON_DEMAND)
-    for < output.layer_surfaces {
-        if it.wlr.surface.mapped && it.wlr.current.keyboard_interactive == .EXCLUSIVE {
-            return it;
+    for layer: zwlr_layer_shell_v1_layer.[.OVERLAY, .TOP] {
+        for < output.layer_surfaces {
+            if it.wlr.current.layer == layer && it.wlr.surface.mapped &&
+               it.wlr.current.keyboard_interactive == .EXCLUSIVE {
+                return it;
+            }
         }
     }
     return null;
