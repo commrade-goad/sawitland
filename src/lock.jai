@@ -1,6 +1,9 @@
 // ext-session-lock, for swaylock and friends. The screen stays locked until the lock
 // client says otherwise, even if it crashes; another one can then take over.
 
+// How long the desktop may stay up while waiting for the lock client to draw.
+LOCK_DRAW_TIMEOUT_MS :: cast(s32) 1000;
+
 lock_init :: () {
     tree = wlr_scene_tree_create(*server.scene.tree);  // Created last, so above everything.
     color := config.locked_color;
@@ -16,6 +19,8 @@ lock_set_color :: () {
 }
 
 lock_finish :: () {
+    if draw_timer  wl_event_source_remove(draw_timer);
+    draw_timer = null;
     unlisten(*new_lock);
 }
 
@@ -28,12 +33,19 @@ lock_layout_changed :: () {
     for server.outputs  if it.lock_surface  place_lock_surface(it, it.lock_surface);
 }
 
+// Where to look for what is under the pointer. Until the screen is covered the desktop
+// still shows while locked, and it must not get input.
+input_root :: () -> *wlr_scene_node {
+    return ifx server.locked then *tree.node else *server.scene.tree.node;
+}
+
 #scope_file
 
 Session_Lock :: struct {
     wlr:  *wlr_session_lock_v1;
     tree: *wlr_scene_tree;
     new_surface, unlock, destroy: Listener;
+    covered: bool;  // The desktop is hidden and the client has been told so.
 }
 
 Lock_Surface :: struct {
@@ -45,10 +57,10 @@ tree:       *wlr_scene_tree;
 background: *wlr_scene_rect;
 current:    *Session_Lock;
 new_lock:   Listener;
+draw_timer: *wl_event_source;
 
 on_new_lock :: (_: *Server, data: *void) {
     wlr := cast(*wlr_session_lock_v1) data;
-    wlr_scene_node_set_enabled(*background.node, true);
     if current {
         wlr_session_lock_v1_destroy(wlr);
         return;
@@ -69,7 +81,32 @@ on_new_lock :: (_: *Server, data: *void) {
     listen(*current.new_surface, *wlr.events.new_surface, current, on_new_lock_surface);
     listen(*current.unlock,      *wlr.events.unlock,      current, on_unlock);
     listen(*current.destroy,     *wlr.events.destroy,     current, on_lock_destroy);
-    wlr_session_lock_v1_send_locked(wlr);
+
+    if !draw_timer  draw_timer = wl_event_loop_add_timer(server.event_loop, on_draw_timeout, null);
+    wl_event_source_timer_update(draw_timer, LOCK_DRAW_TIMEOUT_MS);
+}
+
+cover_desktop :: () {
+    if !current || current.covered  return;
+    current.covered = true;
+    wl_event_source_timer_update(draw_timer, 0);
+    wlr_scene_node_set_enabled(*background.node, true);
+    wlr_session_lock_v1_send_locked(current.wlr);
+}
+
+cover_desktop_if_drawn :: () {
+    for server.outputs {
+        if !it.wlr.enabled  continue;
+        if !it.lock_surface || !it.lock_surface.surface.mapped  return;
+    }
+    cover_desktop();
+}
+
+on_draw_timeout :: (_: *void) -> s32 #c_call {
+    push_context callback_context {
+        cover_desktop();
+    }
+    return 0;
 }
 
 place_lock_surface :: (output: *Output, wlr: *wlr_session_lock_surface_v1) {
@@ -99,6 +136,7 @@ on_new_lock_surface :: (lock: *Session_Lock, data: *void) {
 
 on_lock_surface_commit :: (_: *Lock_Surface, _: *void) {
     pointer_refocus();  // It may just have appeared under the pointer.
+    cover_desktop_if_drawn();
 }
 
 on_lock_surface_destroy :: (surface: *Lock_Surface, _: *void) {
@@ -147,10 +185,12 @@ on_unlock :: (lock: *Session_Lock, _: *void) {
 
 // Without an unlock first, the lock client died: stay locked.
 on_lock_destroy :: (lock: *Session_Lock, _: *void) {
+    if server.locked  wlr_scene_node_set_enabled(*background.node, true);
     finish_lock(lock);
 }
 
 finish_lock :: (lock: *Session_Lock) {
+    if draw_timer  wl_event_source_timer_update(draw_timer, 0);
     unlisten(*lock.new_surface, *lock.unlock, *lock.destroy);
     wlr_scene_node_destroy(*lock.tree.node);
     free(lock);
